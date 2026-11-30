@@ -30,8 +30,9 @@ type Q = Db | Tx;
 
 // A waiting club card (bought in the app, a gift or from the reception; not burned, bought by that day) starts on
 // the day of the member's first ✓ on a personal / split training, so the trainer doesn't press «Активувати з сьогодні».
-// A card already started (by hand too) is left alone; clearing the mark keeps it, like a package's activation
-export async function startWaitingCard(tx: Tx, memberId: string, date: string) {
+// A card already started (by hand too) is left alone; clearing the mark keeps it, like a package's activation.
+// dayPassOnly: only «Разове відвідування» (0 months), used up by a missed single training (useDayPass)
+export async function startWaitingCard(tx: Tx, memberId: string, date: string, dayPassOnly = false) {
   await tx
     .update(clubCards)
     .set({
@@ -45,8 +46,34 @@ export async function startWaitingCard(tx: Tx, memberId: string, date: string) {
         isNull(clubCards.validFrom),
         gte(clubCards.activateBy, date),
         sql`(${clubCards.createdAt} at time zone 'Europe/Kyiv')::date <= ${date}::date`,
+        dayPassOnly ? eq(clubCards.durationMonths, 0) : undefined,
       ),
     );
+}
+
+// A single personal / split training missed (✗, or cancelled under 2 hours: fee FULL) burns, and so does the
+// waiting «Разове відвідування» for it (gift of the special offer too): it is used on the training's date.
+// A month card is not started by a miss. Half refund (2-12 hours): the day pass stays
+export async function useDayPass(tx: Tx, memberId: string, date: string) {
+  await startWaitingCard(tx, memberId, date, true);
+}
+
+// The cancel warning: would useDayPass take a «Разове відвідування» on that date
+export async function hasWaitingDayPass(q: Q, memberId: string, date: string) {
+  const [card] = await q
+    .select({ id: clubCards.id })
+    .from(clubCards)
+    .where(
+      and(
+        eq(clubCards.memberId, memberId),
+        eq(clubCards.durationMonths, 0),
+        isNull(clubCards.validFrom),
+        gte(clubCards.activateBy, date),
+        sql`(${clubCards.createdAt} at time zone 'Europe/Kyiv')::date <= ${date}::date`,
+      ),
+    )
+    .limit(1);
+  return !!card;
 }
 
 // Batch marks lock members' packages (syncSpend); a fixed order stops two batches deadlocking
@@ -371,6 +398,9 @@ export class EntitlementsService {
     if (!from) return;
 
     await tx.insert(packageSpends).values({ bookingId, packageId: from.id }).onConflictDoNothing();
+    if (booking.presence === 'ABSENT' && isAssignedType(booking.trainingType) && from.total === 1) {
+      await useDayPass(tx, booking.memberId, booking.localDate);
+    }
     if (!from.activatedOn) {
       // Mark dated before a freeze (edited in history): the package was waiting then, so its validity also
       // skips the frozen days and is recorded for an early unfreeze
@@ -427,7 +457,11 @@ export class EntitlementsService {
       .limit(1);
     await this.syncSpend(tx, bookingId);
     if (!spent) return;
+    await this.unstartPackage(tx, spent);
+    await this.restoreDayPass(tx, bookingId, spent.localDate);
+  }
 
+  private async unstartPackage(tx: Tx, spent: { packageId: string; localDate: string }) {
     // Locked, so a mark at the same moment either spends after this or is already counted below
     const [pack] = await tx
       .select({ activatedOn: packages.activatedOn, activateBy: packages.activateBy })
@@ -448,6 +482,45 @@ export class EntitlementsService {
       .limit(1);
     if (movedByFreeze) return;
     await tx.update(packages).set({ activatedOn: null, validUntil: null }).where(eq(packages.id, spent.packageId));
+  }
+
+  // «Не списувати» on a late cancellation that used the day pass (useDayPass): it waits again, unless something else
+  // that day used it (a mark on another personal / split training, another late cancellation) or it would burn
+  private async restoreDayPass(tx: Tx, bookingId: string, date: string) {
+    const [b] = await tx
+      .select({ memberId: bookings.memberId })
+      .from(bookings)
+      .where(eq(bookings.id, bookingId))
+      .limit(1);
+    if (!b) return;
+    const [otherUse] = await tx
+      .select({ id: bookings.id })
+      .from(bookings)
+      .innerJoin(trainingSlots, eq(trainingSlots.id, bookings.slotId))
+      .innerJoin(trainingDays, eq(trainingDays.id, trainingSlots.trainingDayId))
+      .leftJoin(attendance, eq(attendance.bookingId, bookings.id))
+      .where(
+        and(
+          eq(bookings.memberId, b.memberId),
+          eq(trainingDays.localDate, date),
+          sql`${bookings.id} <> ${bookingId}`,
+          sql`${trainingSlots.trainingType} <> ${GROUP_TYPE}`,
+          sql`(${attendance.bookingId} is not null or (${bookings.cancelFee} is not null and ${bookings.feeWaivedAt} is null))`,
+        ),
+      )
+      .limit(1);
+    if (otherUse) return;
+    await tx
+      .update(clubCards)
+      .set({ validFrom: null, validUntil: null })
+      .where(
+        and(
+          eq(clubCards.memberId, b.memberId),
+          eq(clubCards.durationMonths, 0),
+          eq(clubCards.validFrom, date),
+          gte(clubCards.activateBy, this.today()),
+        ),
+      );
   }
 
   // The package bought for this booking, else the oldest usable one with trainings left; null if none.

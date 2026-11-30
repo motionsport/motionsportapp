@@ -13,6 +13,12 @@ describe("feeWarning (the member's «Скасувати»)", () => {
     );
   });
 
+  it("with a waiting «Разове відвідування» it burns too", () => {
+    expect(
+      feeWarning({ fee: "FULL", single: true, dayPass: true, refundUah: null, cancelNumber: null, packUntil: null }),
+    ).toBe("Тренування і разове відвідування залу згорять, гроші не повертаються.");
+  });
+
   it("a pass loses one training", () => {
     expect(feeWarning({ fee: "FULL", single: false, refundUah: null, cancelNumber: null, packUntil: null })).toBe(
       "З пакета спишеться 1 тренування.",

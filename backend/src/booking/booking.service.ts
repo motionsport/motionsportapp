@@ -15,9 +15,9 @@ import {
 import { NotificationService } from '../notifications/notification.service';
 import { VacancyAlertsService } from '../notifications/vacancy-alerts.service';
 import { ClockService } from '../clock/clock.service';
-import { GROUP_TYPE, slotStartsAt } from '../schedule/training-types';
+import { GROUP_TYPE, isAssignedType, slotStartsAt } from '../schedule/training-types';
 import { getMemberTrainerId } from '../schedule/default-trainer';
-import { EntitlementsService } from '../purchases/entitlements.service';
+import { EntitlementsService, hasWaitingDayPass, useDayPass } from '../purchases/entitlements.service';
 import {
   cancelGuests,
   freeSeats,
@@ -282,6 +282,7 @@ export class BookingService {
   ): Promise<{
     fee: CancelFee | null;
     single: boolean;
+    dayPass: boolean;
     refundUah: number | null;
     cancelNumber: number | null;
     packUntil: string | null;
@@ -298,6 +299,12 @@ export class BookingService {
       fee,
       // A single training burns; a pass loses one
       single: payer?.total === 1,
+      // Under 2 hours a single personal / split training takes the waiting «Разове відвідування» with it
+      dayPass:
+        fee === 'FULL' &&
+        payer?.total === 1 &&
+        isAssignedType(row.trainingType) &&
+        (await hasWaitingDayPass(this.database.db, memberId, row.localDate)),
       refundUah: fee === 'HALF' && payer?.amountUah != null ? halfBack(payer.amountUah) : null,
       // «Скасувань за місяць: 3»: counted like the trainer's «Клієнти»
       ...frequentCancel(payer, await this.recentCancellations(memberId)),
@@ -340,6 +347,7 @@ export class BookingService {
       .limit(1);
     const fee = cancelFee(trainingType, msBefore, spent?.total ?? null, spent?.amountUah != null);
     if (fee !== 'FULL') await tx.update(bookings).set({ cancelFee: fee }).where(eq(bookings.id, bookingId));
+    if (fee === 'FULL' && spent?.total === 1 && isAssignedType(trainingType)) await useDayPass(tx, memberId, localDate);
     if (fee === 'HALF' && spent.amountUah != null && spent.purchaseId && halfBack(spent.amountUah) > 0) {
       await tx.insert(cancelRefunds).values({
         bookingId,

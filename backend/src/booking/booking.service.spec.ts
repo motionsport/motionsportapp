@@ -660,6 +660,23 @@ describe('BookingService — late cancellation', () => {
     expect(db.insert).not.toHaveBeenCalled();
   });
 
+  it('a single personal training under 2 hours before uses the waiting «Разове відвідування» that day', async () => {
+    const { sets, run } = cancelAt(kyivAt(17, 30), single, [single]);
+    await run();
+    expect(sets).toContainEqual(expect.objectContaining({ validFrom: TODAY }));
+  });
+
+  it('half back (2 to 12 hours) or a pass: the «Разове відвідування» keeps waiting', async () => {
+    for (const [now, payer] of [
+      [kyivAt(15), single],
+      [kyivAt(18), pass],
+    ] as const) {
+      const { sets, run } = cancelAt(now, payer, [payer]);
+      await run();
+      expect(sets).not.toContainEqual(expect.objectContaining({ validFrom: TODAY }));
+    }
+  });
+
   it('a personal pass under 12 hours before: one training spent', async () => {
     const { db, sets, run } = cancelAt(kyivAt(15), pass, [pass]);
     await run();

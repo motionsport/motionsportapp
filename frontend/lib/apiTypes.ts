@@ -374,6 +374,8 @@ export interface Cancellation {
 export interface CancelFeePreview {
   fee: "FULL" | "HALF" | null;
   single: boolean;
+  // A single personal / split training under 2 hours: the waiting «Разове відвідування» goes with it
+  dayPass?: boolean;
   refundUah: number | null;
   // From the 3rd own cancellation in 30 days of a training a package pays for: «Скасувань за місяць: 3»
   cancelNumber: number | null;

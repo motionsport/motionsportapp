@@ -8,6 +8,7 @@ export const FREQUENT_CANCELLATIONS = 3;
 export function feeWarning(p: CancelFeePreview | null) {
   if (!p?.fee) return null;
   if (p.fee === "HALF") return `Тренування згорить, повернемо 50%${p.refundUah ? ` (${p.refundUah} ₴)` : ""} готівкою.`;
+  if (p.dayPass) return "Тренування і разове відвідування залу згорять, гроші не повертаються.";
   return p.single ? "Тренування згорить, гроші не повертаються." : "З пакета спишеться 1 тренування.";
 }
 
