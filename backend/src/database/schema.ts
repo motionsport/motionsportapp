@@ -688,7 +688,7 @@ const QUARTER_HOUR = "'^([01][0-9]|2[0-3]):(00|15|30|45)$'";
 // 'HH:MM', any minute: training times
 const ANY_MINUTE = "'^([01][0-9]|2[0-3]):[0-5][0-9]$'";
 
-// Weekly group schedule. No row: the first trainer gets LEGACY_DEFAULT, others an empty one (`loadTrainerSchedule`)
+// Weekly group schedule. No row: an empty one, auto-creation off (`loadTrainerSchedule`)
 export const trainerSchedules = pgTable(
   'trainer_schedules',
   {

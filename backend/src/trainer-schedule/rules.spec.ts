@@ -1,5 +1,5 @@
 import { getTableConfig } from 'drizzle-orm/pg-core';
-import { groupTimeError, LEGACY_DEFAULT, scheduleError, slotOpensAt } from './rules';
+import { groupTimeError, scheduleError, slotOpensAt } from './rules';
 import { trainerSchedules, trainerScheduleTimes } from '../database/schema';
 
 describe('Trainer schedule rules', () => {
@@ -92,15 +92,6 @@ describe('Trainer schedule rules', () => {
         ],
       }),
     ).toBeNull();
-    expect(scheduleError(LEGACY_DEFAULT)).toBeNull();
-    expect(LEGACY_DEFAULT.times.map((t) => `${t.weekday} ${t.slotTime}`)).toEqual([
-      '1 19:00',
-      '1 20:00',
-      '3 19:00',
-      '3 20:00',
-      '5 19:00',
-      '5 20:00',
-    ]);
   });
 
   it('booking opens on the training day at the trainer time, in Kyiv', () => {

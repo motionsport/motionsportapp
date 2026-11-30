@@ -7,7 +7,7 @@ import { apiError } from '../common/api-error';
 type Db = DatabaseService['db'];
 type Q = Db | Parameters<Parameters<Db['transaction']>[0]>[0];
 
-// The first trainer account: owns LEGACY_DEFAULT and members without a trainer
+// The first trainer account: owns members without a trainer
 export async function getDefaultTrainerId(db: Q): Promise<string | null> {
   const [trainer] = await db.select({ id: admins.id }).from(admins).orderBy(asc(admins.createdAt)).limit(1);
   return trainer?.id ?? null;

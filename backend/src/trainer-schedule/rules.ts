@@ -20,17 +20,12 @@ export const GROUP_LATEST = '21:00';
 export const GROUP_MIN_GAP_MINUTES = 60;
 export const DEFAULT_OPENS_AT = '14:00';
 
-// The first trainer's schedule before schedules were saved, so nothing changed for their clients
-export const LEGACY_DEFAULT: TrainerSchedule = {
+// A trainer who never saved «Розклад групових»: nothing, so the page and the calendar agree
+export const EMPTY_SCHEDULE: TrainerSchedule = {
   bookingOpensAt: DEFAULT_OPENS_AT,
-  autoCreate: true,
-  times: [1, 3, 5].flatMap((weekday) => ['19:00', '20:00'].map((slotTime) => ({ weekday, slotTime }))),
-  // The gym's programme from before each trainer had their own
-  topics: [
-    { weekday: 1, topic: 'ноги' },
-    { weekday: 3, topic: 'кругове тренування' },
-    { weekday: 5, topic: 'руки' },
-  ],
+  autoCreate: false,
+  times: [],
+  topics: [],
 };
 
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));

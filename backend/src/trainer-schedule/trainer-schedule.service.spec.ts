@@ -6,7 +6,7 @@ import { SaveScheduleDto } from './dto/save-schedule.dto';
 import { TrainerScheduleService } from './trainer-schedule.service';
 import { TrainerScheduleController } from './trainer-schedule.controller';
 import { loadTrainerSchedule } from './trainer-schedule.store';
-import { LEGACY_DEFAULT, type TrainerSchedule } from './rules';
+import { type TrainerSchedule } from './rules';
 import { AdminGuard } from '../common/guards/admin.guard';
 import { trainerSchedules, trainerScheduleTimes, trainerScheduleTopics } from '../database/schema';
 
@@ -66,14 +66,9 @@ describe('loadTrainerSchedule', () => {
     expect(await loadTrainerSchedule(db, 't2')).toEqual(SCHEDULE);
   });
 
-  it('the first trainer without a saved schedule keeps the old Mon/Wed/Fri one', async () => {
-    const { db } = makeDb([[], [{ id: 't1' }]]);
-    expect(await loadTrainerSchedule(db, 't1')).toEqual(LEGACY_DEFAULT);
-  });
-
-  it('another trainer without a saved schedule has none, nothing created ahead', async () => {
-    const { db } = makeDb([[], [{ id: 't1' }]]);
-    expect(await loadTrainerSchedule(db, 't2')).toEqual({
+  it('a trainer without a saved schedule has none, the first trainer too: nothing created ahead', async () => {
+    const { db } = makeDb([[]]);
+    expect(await loadTrainerSchedule(db, 't1')).toEqual({
       bookingOpensAt: '14:00',
       autoCreate: false,
       times: [],
