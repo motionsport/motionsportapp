@@ -33,6 +33,10 @@ describe('envProblems', () => {
   it('missing or broken required URLs', () => {
     expect(envProblems({})).toEqual(['DATABASE_URL is missing', 'FRONTEND_URL is missing']);
     expect(envProblems({ ...MINIMAL, DATABASE_URL: 'not a url' })).toEqual(['DATABASE_URL is not a URL']);
+    // PD_DATABASE_URL is the one the app uses when set: DATABASE_URL may then be missing, PD must be a URL
+    const { DATABASE_URL, ...noDb } = MINIMAL;
+    expect(envProblems({ ...noDb, PD_DATABASE_URL: DATABASE_URL })).toEqual([]);
+    expect(envProblems({ ...MINIMAL, PD_DATABASE_URL: 'not a url' })).toEqual(['PD_DATABASE_URL is not a URL']);
   });
 
   it('CRON_SECRET is required in production only', () => {

@@ -4,6 +4,7 @@ import { Pool } from '@neondatabase/serverless';
 import { drizzle } from 'drizzle-orm/neon-serverless';
 import { eq } from 'drizzle-orm';
 import { admins } from '../src/database/schema';
+import { databaseUrl } from '../src/config/database-url';
 
 async function main() {
   const username = process.env.ADMIN_USERNAME;
@@ -14,7 +15,7 @@ async function main() {
     process.exit(1);
   }
 
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const pool = new Pool({ connectionString: databaseUrl() });
   const db = drizzle({ client: pool });
 
   const passwordHash = await bcrypt.hash(password, 12);

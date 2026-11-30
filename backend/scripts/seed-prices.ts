@@ -4,10 +4,11 @@ import { drizzle } from 'drizzle-orm/neon-serverless';
 import { sql } from 'drizzle-orm';
 import { priceItems } from '../src/database/schema';
 import { DEFAULT_PRICE_LIST } from '../src/prices/price-list';
+import { databaseUrl } from '../src/config/database-url';
 
 // Adds missing rows and refreshes metadata; never overwrites amounts, so safe to rerun
 async function main() {
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const pool = new Pool({ connectionString: databaseUrl() });
   const db = drizzle({ client: pool });
 
   const rows = await db

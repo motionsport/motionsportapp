@@ -1,5 +1,6 @@
 // Checked before Nest starts, so a bad env fails fast with a list of problems. Full list: backend/.env.example
 import { PAYMENT_METHODS, parsePaymentMethods, validIban, validTaxId } from '../payment/payment-methods';
+import { databaseUrl } from './database-url';
 
 type Env = Record<string, string | undefined>;
 
@@ -22,10 +23,12 @@ function wholeGroup(env: Env, feature: string, names: string[]): string[] {
 export function envProblems(env: Env): string[] {
   const problems: string[] = [];
 
-  for (const name of ['DATABASE_URL', 'FRONTEND_URL']) {
-    if (!env[name]) problems.push(`${name} is missing`);
-    else if (!isUrl(env[name])) problems.push(`${name} is not a URL`);
-  }
+  // PD_DATABASE_URL or DATABASE_URL (database-url.ts): the one the app uses must be a URL
+  const dbName = env.PD_DATABASE_URL ? 'PD_DATABASE_URL' : 'DATABASE_URL';
+  if (!databaseUrl(env)) problems.push('DATABASE_URL is missing');
+  else if (!isUrl(databaseUrl(env)!)) problems.push(`${dbName} is not a URL`);
+  if (!env.FRONTEND_URL) problems.push('FRONTEND_URL is missing');
+  else if (!isUrl(env.FRONTEND_URL)) problems.push('FRONTEND_URL is not a URL');
 
   // Without it every cron run answers 403
   if (env.NODE_ENV === 'production' && !env.CRON_SECRET)
