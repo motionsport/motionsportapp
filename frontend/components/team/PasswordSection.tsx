@@ -84,7 +84,7 @@ export function PasswordSection() {
         <button
           type="submit"
           disabled={busy}
-          className="btn-secondary w-full py-3 rounded-lg font-medium text-sm disabled:opacity-60"
+          className="btn-secondary w-full py-3 rounded-lg border font-medium text-sm transition-colors disabled:opacity-60"
         >
           {busy ? "Зачекайте..." : "Змінити пароль"}
         </button>

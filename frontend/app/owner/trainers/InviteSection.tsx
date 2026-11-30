@@ -83,16 +83,29 @@ export function InviteSection({ invites, onChange }: { invites: TrainerInvite[];
             {link}
           </p>
           <p className="text-subtle text-sm">Скопіюйте його зараз: пізніше побачити посилання ще раз не вийде.</p>
-          <div className="flex space-x-3">
-            <button type="button" onClick={copy} className="btn-primary flex-1 py-3 rounded-lg font-medium text-sm">
+          {/* One under another: three in a row don't fit a phone */}
+          <div className="flex flex-col space-y-2">
+            <button
+              type="button"
+              onClick={copy}
+              className="btn-primary w-full py-3 rounded-lg font-medium text-sm transition-colors"
+            >
               {copied ? "Скопійовано" : "Копіювати"}
             </button>
             {"share" in navigator && (
-              <button type="button" onClick={share} className="btn-secondary px-4 py-3 rounded-lg font-medium text-sm">
+              <button
+                type="button"
+                onClick={share}
+                className="btn-secondary w-full py-3 rounded-lg border font-medium text-sm transition-colors"
+              >
                 Поділитися
               </button>
             )}
-            <button type="button" onClick={() => setLink(null)} className="btn-ghost px-4 py-3 rounded-lg text-sm">
+            <button
+              type="button"
+              onClick={() => setLink(null)}
+              className="btn-ghost w-full py-3 rounded-lg border text-sm transition-colors"
+            >
               Готово
             </button>
           </div>
