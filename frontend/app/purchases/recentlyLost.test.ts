@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MyPurchases } from "@/lib/api";
 import { lostCard, lostPackages } from "./recentlyLost";
 
-const data = (over: Partial<MyPurchases>) => ({ card: null, lastCard: null, packages: [], ...over }) as MyPurchases;
+const data = (over: Partial<MyPurchases>) => ({ cards: [], lastCard: null, packages: [], ...over }) as MyPurchases;
 const ended = {
   label: "Повний день · 1 місяць",
   activateBy: "2026-12-20",
@@ -35,8 +35,17 @@ describe("lostCard (a burned / ended club card for a week)", () => {
   it("a day pass burned with a missed training, or a new card bought: nothing", () => {
     const burned = { ...ended, state: "burned" as const, validUntil: null };
     expect(lostCard(data({ lastCard: { ...burned, forfeitedOn: "2026-11-27" } }), "2026-11-27")).toBeNull();
-    const card = { id: "c", label: "x", activateBy: "2026-12-01", state: "waiting" as const, validUntil: null };
-    expect(lostCard(data({ card, lastCard: { ...burned, activateBy: "2026-11-27" } }), "2026-11-27")).toBeNull();
+    const card = {
+      id: "c",
+      label: "x",
+      activateBy: "2026-12-01",
+      durationMonths: 1,
+      state: "waiting" as const,
+      validUntil: null,
+    };
+    expect(
+      lostCard(data({ cards: [card], lastCard: { ...burned, activateBy: "2026-11-27" } }), "2026-11-27"),
+    ).toBeNull();
   });
 });
 

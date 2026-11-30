@@ -10,6 +10,7 @@ import type { CreatePurchaseDto } from './dto/create-purchase.dto';
 import { lockMember, tryBookGroup, type GroupBookingResult } from '../booking/group-booking';
 import { cardState } from './validity';
 import { GROUP_TYPE } from '../schedule/training-types';
+import { canBuyCard, canBuyType } from './buy-ahead';
 import { openFreeze } from '../freezes/freeze.store';
 import { purchaseViews } from './purchase-views';
 import { apiError } from '../common/api-error';
@@ -108,6 +109,9 @@ export class PurchasesService {
       .limit(1);
 
     const methods = enabledMethods();
+    const today = this.clock.now().toISODate()!;
+    const cards = await this.entitlements.cardsOf(memberId);
+    const packs = await this.entitlements.packagesOf(memberId);
     const pendingView = pending ? (await purchaseViews(this.database.db, [pending.id]))[0] : null;
     return {
       catalog: {
@@ -115,17 +119,25 @@ export class PurchasesService {
         services: catalog.filter((c) => c.section === 'assigned'),
         groupPasses: catalog.filter((c) => c.section === 'group'),
       },
-      card: await this.entitlements.usableCard(memberId),
+      // In the order they start: the running one, then the ones waiting their turn
+      cards,
       lastCard: latest
         ? {
             label: latest.label,
-            state: cardState(latest, this.clock.now().toISODate()!),
+            state: cardState(latest, today),
             activateBy: latest.activateBy,
             validUntil: latest.validUntil,
             forfeitedOn: latest.forfeitedOn,
           }
         : null,
-      packages: await this.entitlements.packagesOf(memberId),
+      packages: packs,
+      // What can be bought now (buy-ahead.ts): the next one only near the end of the current one
+      canBuy: {
+        clubCard: canBuyCard(cards, today),
+        group: canBuyType(packs, 'group'),
+        personal: canBuyType(packs, 'personal'),
+        split: canBuyType(packs, 'split'),
+      },
       reviewDiscountPercent: REVIEW_DISCOUNT_PERCENT,
       reviewDiscount: await loadDiscount(this.database.db, memberId, this.clock.now().toISODate()!),
       specialOffer: await specialOfferFor(this.database.db, memberId),
@@ -265,19 +277,19 @@ export class PurchasesService {
       if (slot?.trainingType !== GROUP_TYPE) throw new NotFoundException(apiError('SLOT_NOT_FOUND'));
     }
     if (cards.length || services.length) {
-      const hasCard = !!(await this.entitlements.usableCard(memberId));
-      if (cards.length && hasCard) throw new ConflictException(apiError('CLUB_CARD_EXISTS'));
-      if (services.length && !cards.length && !hasCard) throw new BadRequestException(apiError('CLUB_CARD_REQUIRED'));
+      const own = await this.entitlements.cardsOf(memberId);
+      if (cards.length && !canBuyCard(own, this.clock.now().toISODate()!)) {
+        throw new ConflictException(apiError('CLUB_CARD_EXISTS'));
+      }
+      if (services.length && !cards.length && !own.length) {
+        throw new BadRequestException(apiError('CLUB_CARD_REQUIRED'));
+      }
     }
 
-    // No buying ahead: only once no usable trainings of that type are left
+    // The next one of a type only near the end of the current package (buy-ahead.ts)
     const passType = (groups[0] ?? services[0])?.trainingType;
-    if (passType) {
-      const own = await this.entitlements.packagesOf(memberId);
-      const unused = own.some(
-        (p) => p.trainingType === passType && p.left > 0 && (p.state === 'waiting' || p.state === 'active'),
-      );
-      if (unused) throw new ConflictException(apiError('TRAININGS_LEFT'));
+    if (passType && !canBuyType(await this.entitlements.packagesOf(memberId), passType)) {
+      throw new ConflictException(apiError('TRAININGS_LEFT'));
     }
   }
 

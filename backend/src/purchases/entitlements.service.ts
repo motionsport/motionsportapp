@@ -1,5 +1,5 @@
 import { Injectable, BadRequestException, ConflictException, NotFoundException, Logger } from '@nestjs/common';
-import { and, asc, eq, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { DateTime } from 'luxon';
 import { DatabaseService } from '../database/database.service';
 import { ClockService } from '../clock/clock.service';
@@ -38,10 +38,38 @@ const waitingOn = (memberId: string, date: string) =>
     sql`(${clubCards.createdAt} at time zone 'Europe/Kyiv')::date <= ${date}::date`,
   );
 
-// A waiting club card (bought in the app, a gift or from the reception; not burned, bought by that day) starts on
-// the day of the member's first ✓ on a personal / split training, so the trainer doesn't press «Активувати з сьогодні».
-// A card already started (by hand too) is left alone; clearing the mark keeps it, like a package's activation
+// Club cards go one after another, in the order bought (several «Разове відвідування», a card bought ahead):
+// the one that starts on that date is the oldest waiting, and none while a card is running over that date
+export async function nextCardOn(q: Q, memberId: string, date: string) {
+  const [running] = await q
+    .select({ id: clubCards.id })
+    .from(clubCards)
+    .where(
+      and(
+        eq(clubCards.memberId, memberId),
+        isNull(clubCards.forfeitedOn),
+        isNotNull(clubCards.validFrom),
+        lte(clubCards.validFrom, date),
+        gte(clubCards.validUntil, date),
+      ),
+    )
+    .limit(1);
+  if (running) return null;
+  const [next] = await q
+    .select({ id: clubCards.id, durationMonths: clubCards.durationMonths })
+    .from(clubCards)
+    .where(waitingOn(memberId, date))
+    .orderBy(asc(clubCards.createdAt))
+    .limit(1);
+  return next ?? null;
+}
+
+// The next waiting club card (bought in the app, a gift or from the reception; not burned, bought by that day) starts
+// on the day of the member's first ✓ on a personal / split training, so the trainer doesn't press «Активувати з
+// сьогодні». A card already started (by hand too) is left alone; clearing the mark keeps it, like a package's activation
 export async function startWaitingCard(tx: Tx, memberId: string, date: string) {
+  const next = await nextCardOn(tx, memberId, date);
+  if (!next) return;
   await tx
     .update(clubCards)
     .set({
@@ -49,11 +77,11 @@ export async function startWaitingCard(tx: Tx, memberId: string, date: string) {
       // Matches validity.ts and activateCard
       validUntil: sql`(${date}::date + make_interval(months => ${clubCards.durationMonths}))::date`,
     })
-    .where(waitingOn(memberId, date));
+    .where(and(eq(clubCards.id, next.id), isNull(clubCards.validFrom)));
 }
 
 // A single personal / split training missed (✗, or cancelled under 2 hours: fee FULL) burns, and so does the
-// waiting «Разове відвідування» for it (the special offer's gift too): «Згоріла». A month card is not touched by
+// «Разове відвідування» next in the queue for it (nextCardOn) (the special offer's gift too): «Згоріла». A month card is not touched by
 // a miss. Half refund (2-12 hours): the day pass stays. «Не списувати» gives it back (restoreDayPass)
 // A single training bought in the app (or at the reception through a purchase): only that one takes the day pass.
 // A package brought over by an invite (no purchase) with one training left is not a single, so it doesn't
@@ -61,20 +89,17 @@ export const boughtSingle = (p: { total: number; purchaseId: string | null } | n
   p?.total === 1 && p.purchaseId != null;
 
 export async function useDayPass(tx: Tx, memberId: string, date: string) {
+  const next = await nextCardOn(tx, memberId, date);
+  if (next?.durationMonths !== 0) return;
   await tx
     .update(clubCards)
     .set({ forfeitedOn: date })
-    .where(and(waitingOn(memberId, date), eq(clubCards.durationMonths, 0)));
+    .where(and(eq(clubCards.id, next.id), isNull(clubCards.validFrom)));
 }
 
 // The cancel warning: would useDayPass burn a «Разове відвідування» on that date
 export async function hasWaitingDayPass(q: Q, memberId: string, date: string) {
-  const [card] = await q
-    .select({ id: clubCards.id })
-    .from(clubCards)
-    .where(and(waitingOn(memberId, date), eq(clubCards.durationMonths, 0)))
-    .limit(1);
-  return !!card;
+  return (await nextCardOn(q, memberId, date))?.durationMonths === 0;
 }
 
 // Batch marks lock members' packages (syncSpend); a fixed order stops two batches deadlocking
@@ -112,6 +137,7 @@ export type UsableCard = {
   state: 'waiting' | 'active';
   validUntil: string | null;
   activateBy: string;
+  durationMonths: number;
 };
 
 // Fully qualified: drizzle drops table names in single-table selects
@@ -119,20 +145,29 @@ export const USED = sql<number>`(select count(*)::int from package_spends ps whe
 
 const cardLabel = (title: string, optionLabel: string | null) => (optionLabel ? `${title} · ${optionLabel}` : title);
 
-// Active card lasting longest, else the waiting one that burns first; burned / expired ignored
-function pickCard<
-  T extends { activateBy: string; validFrom: string | null; validUntil: string | null; forfeitedOn: string | null },
->(cards: T[], today: string): (T & { state: 'waiting' | 'active' }) | null {
+// The queue of club cards: the running one, then the waiting ones in the order bought (they start in that order,
+// nextCardOn); burned / expired left out
+export function cardQueue<
+  T extends {
+    activateBy: string;
+    validFrom: string | null;
+    validUntil: string | null;
+    forfeitedOn: string | null;
+    createdAt: Date;
+  },
+>(cards: T[], today: string): (T & { state: 'waiting' | 'active' })[] {
   const withState = cards.map((c) => ({ ...c, state: cardState(c, today) }));
   const active = withState
     .filter((c) => c.state === 'active')
-    .sort((a, b) => b.validUntil!.localeCompare(a.validUntil!));
-  if (active.length) return active[0] as T & { state: 'active' };
+    .sort((a, b) => a.validUntil!.localeCompare(b.validUntil!));
   const waiting = withState
     .filter((c) => c.state === 'waiting')
-    .sort((a, b) => a.activateBy.localeCompare(b.activateBy));
-  return waiting.length ? (waiting[0] as T & { state: 'waiting' }) : null;
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  return [...active, ...waiting] as (T & { state: 'waiting' | 'active' })[];
 }
+
+const pickCard = <T extends Parameters<typeof cardQueue>[0][number]>(cards: T[], today: string) =>
+  cardQueue(cards, today)[0] ?? null;
 
 const CARD_COLUMNS = {
   id: clubCards.id,
@@ -141,6 +176,8 @@ const CARD_COLUMNS = {
   validFrom: clubCards.validFrom,
   validUntil: clubCards.validUntil,
   forfeitedOn: clubCards.forfeitedOn,
+  durationMonths: clubCards.durationMonths,
+  createdAt: clubCards.createdAt,
 };
 
 const PASS_DATES = {
@@ -231,13 +268,22 @@ export class EntitlementsService {
     await this.syncSpend(tx, bookingId);
   }
 
-  // Waiting or active; a waiting card is enough to buy a trainer service
-  async usableCard(memberId: string, db: Q = this.database.db): Promise<UsableCard | null> {
+  // The member's club cards waiting or active, in the order they start (cardQueue)
+  async cardsOf(memberId: string, db: Q = this.database.db): Promise<UsableCard[]> {
     const cards = await db.select(CARD_COLUMNS).from(clubCards).where(eq(clubCards.memberId, memberId));
-    const card = pickCard(cards, this.today());
-    return card
-      ? { id: card.id, label: card.label, state: card.state, validUntil: card.validUntil, activateBy: card.activateBy }
-      : null;
+    return cardQueue(cards, this.today()).map((c) => ({
+      id: c.id,
+      label: c.label,
+      state: c.state,
+      validUntil: c.validUntil,
+      activateBy: c.activateBy,
+      durationMonths: c.durationMonths,
+    }));
+  }
+
+  // The first of them; a waiting card is enough to buy a trainer service
+  async usableCard(memberId: string, db: Q = this.database.db): Promise<UsableCard | null> {
+    return (await this.cardsOf(memberId, db))[0] ?? null;
   }
 
   // Members' club cards with their purchase day, for «is there a gym card on that training day» (cardUsableOn)
@@ -426,8 +472,9 @@ export class EntitlementsService {
     }
   }
 
-  // The package this booking was spent from has a newer one of the same type (bought after it): giving the training
-  // back («—», «Не списувати») would revive the old package next to the new one, so the trainer is refused
+  // The package this booking was spent from has a newer one of the same type (bought after it) already started:
+  // giving the training back («—», «Не списувати») would revive the old package next to it, so the trainer is
+  // refused. One bought ahead and still waiting is fine: the old package is simply spent first again
   async newerPackageBought(db: Tx | Db, bookingId: string): Promise<boolean> {
     const [spent] = await db
       .select({ memberId: packages.memberId, trainingType: packages.trainingType, createdAt: packages.createdAt })
@@ -444,6 +491,7 @@ export class EntitlementsService {
           eq(packages.memberId, spent.memberId),
           eq(packages.trainingType, spent.trainingType),
           gt(packages.createdAt, spent.createdAt),
+          isNotNull(packages.activatedOn),
         ),
       )
       .limit(1);
@@ -568,19 +616,24 @@ export class EntitlementsService {
     return usable.find((p) => p.forBooking) ?? usable[0] ?? null;
   }
 
-  // «Активувати з сьогодні». Compare-and-set: burned or active cards are left alone
+  // «Активувати з сьогодні»: only the card next in the queue, none while another is running (nextCardOn).
+  // Compare-and-set: burned or active cards are left alone
   async activateCard(db: Q, memberId: string, cardId: string) {
     const today = this.today();
     const mine = and(eq(clubCards.id, cardId), eq(clubCards.memberId, memberId));
-    const [done] = await db
-      .update(clubCards)
-      .set({
-        validFrom: today,
-        // Matches validity.ts: Postgres also clamps to the month's last day
-        validUntil: sql`(${today}::date + make_interval(months => ${clubCards.durationMonths}))::date`,
-      })
-      .where(and(mine, isNull(clubCards.validFrom), isNull(clubCards.forfeitedOn), gte(clubCards.activateBy, today)))
-      .returning({ id: clubCards.id });
+    const next = await nextCardOn(db, memberId, today);
+    const [done] =
+      next?.id === cardId
+        ? await db
+            .update(clubCards)
+            .set({
+              validFrom: today,
+              // Matches validity.ts: Postgres also clamps to the month's last day
+              validUntil: sql`(${today}::date + make_interval(months => ${clubCards.durationMonths}))::date`,
+            })
+            .where(and(mine, isNull(clubCards.validFrom)))
+            .returning({ id: clubCards.id })
+        : [];
     if (done) return;
     const [exists] = await db.select({ id: clubCards.id }).from(clubCards).where(mine).limit(1);
     if (!exists) throw new NotFoundException('Card not found');

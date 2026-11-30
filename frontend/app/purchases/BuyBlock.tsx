@@ -70,7 +70,8 @@ function BuyTile({
   );
 }
 
-// No buying ahead: a tile shows only when nothing of that kind is left (trainer services per type); no tiles, no block
+// A tile shows only for what can be bought now (data.canBuy: the next one near the end of the current one, trainer
+// services per type); no tiles, no block
 export function BuyBlock({
   data,
   titleClass,
@@ -80,11 +81,7 @@ export function BuyBlock({
   titleClass: string;
   onBuy: (mode: PurchaseMode) => void;
 }) {
-  const hasUnused = (types: string[]) =>
-    data.packages.some(
-      (p) => types.includes(p.trainingType) && p.left > 0 && (p.state === "waiting" || p.state === "active"),
-    );
-  const serviceTypes = buyableServiceTypes(data.packages);
+  const serviceTypes = buyableServiceTypes(data.canBuy);
   const canBuyService = serviceTypes.length > 0;
   const services = data.catalog.services.filter(
     (s) => s.trainingType && serviceTypes.some((t) => t === s.trainingType),
@@ -92,8 +89,8 @@ export function BuyBlock({
   // «Спеціальна пропозиція» (new client): first and bright, so «З тренером» steps back to a plain tile
   const offerServices = data.specialOffer ? services.filter((s) => data.specialOffer!.serviceIds.includes(s.id)) : [];
   const offer = offerServices.length > 0;
-  const canBuyGroup = !hasUnused(["group"]);
-  const canBuyCard = !data.card;
+  const canBuyGroup = data.canBuy.group;
+  const canBuyCard = data.canBuy.clubCard;
   if (!canBuyService && !canBuyGroup && !canBuyCard) return null;
 
   return (

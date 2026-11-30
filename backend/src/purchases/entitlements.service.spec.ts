@@ -252,19 +252,53 @@ describe('Entitlements — spends', () => {
     expect(updates).toEqual([{ table: packages, set: { activatedOn: '2026-10-25', validUntil: '2026-11-25' } }]);
   });
 
-  it('✓ on a personal / split training starts a waiting club card that day (a gift one too)', async () => {
-    // the card update takes a result of its own
-    const { db, updates } = makeDb([[booking({ presence: 'PRESENT' })], [], [pack({})], []]);
+  it('✓ on a personal / split training starts the club card next in the queue that day (a gift one too)', async () => {
+    // Reads: booking, no card running that day, the next one; the card update takes a result of its own
+    const { db, updates } = makeDb([
+      [booking({ presence: 'PRESENT' })],
+      [],
+      [{ id: 'c1', durationMonths: 1 }],
+      [],
+      [pack({})],
+      [],
+    ]);
     await makeService(db).syncSpend(db, 'b1');
     expect(updates[0]).toMatchObject({ table: clubCards, set: { validFrom: '2026-10-25' } });
     expect(updates[1]).toEqual({ table: packages, set: { activatedOn: '2026-10-25', validUntil: '2026-11-25' } });
   });
 
-  it('✗ on a single personal / split training burns the waiting «Разове відвідування»', async () => {
-    const { db, updates } = makeDb([[booking({ presence: 'ABSENT' })], [pack({ total: 1, purchaseId: 'pu1' })], []]);
+  it('✓ while a club card is running that day: the next one keeps waiting its turn', async () => {
+    const { db, updates } = makeDb([[booking({ presence: 'PRESENT' })], [{ id: 'running' }], [pack({})], []]);
+    await makeService(db).syncSpend(db, 'b1');
+    expect(updates.some((u) => u.table === clubCards)).toBe(false);
+  });
+
+  it('✗ on a single personal / split training burns the «Разове відвідування» next in the queue', async () => {
+    // Reads: booking, packages, spends, the spend insert, no card running, the next card
+    const { db, updates } = makeDb([
+      [booking({ presence: 'ABSENT' })],
+      [pack({ total: 1, purchaseId: 'pu1' })],
+      [],
+      [],
+      [],
+      [{ id: 'd1', durationMonths: 0 }],
+    ]);
     await makeService(db).syncSpend(db, 'b1');
     const card = updates.find((u) => u.table === clubCards);
     expect(card).toEqual({ table: clubCards, set: { forfeitedOn: '2026-10-25' } });
+  });
+
+  it('✗ on a single training while a month card is next in the queue: nothing burns', async () => {
+    const { db, updates } = makeDb([
+      [booking({ presence: 'ABSENT' })],
+      [pack({ total: 1, purchaseId: 'pu1' })],
+      [],
+      [],
+      [],
+      [{ id: 'c1', durationMonths: 1 }],
+    ]);
+    await makeService(db).syncSpend(db, 'b1');
+    expect(updates.some((u) => u.table === clubCards)).toBe(false);
   });
 
   it('✗ on the last training of a package brought over by an invite: the day pass stays', async () => {
@@ -436,21 +470,29 @@ describe('Entitlements — «Не списувати» on the late cancellation 
 });
 
 describe('Entitlements — club card activation', () => {
-  it('the trainer activates a waiting card from today for its months', async () => {
-    const { db, updates } = makeDb([[{ id: 'c1' }]]);
+  // Reads: no card running today, the next one in the queue
+  it('the trainer activates the card next in the queue from today for its months', async () => {
+    const { db, updates } = makeDb([[], [{ id: 'c1', durationMonths: 1 }], [{ id: 'c1' }]]);
     await makeService(db).activateCard(db, 'm1', 'c1');
     expect(updates).toHaveLength(1);
     expect(updates[0].table).toBe(clubCards);
     expect(updates[0].set).toMatchObject({ validFrom: '2026-10-23' });
   });
 
-  it('409 for a card that is burned or already active', async () => {
-    const { db } = makeDb([[], [{ id: 'c1' }]]);
-    await expect(makeService(db).activateCard(db, 'm1', 'c1')).rejects.toThrow(ConflictException);
+  it('409 for a card that is burned, already active, not next in the queue, or while another is running', async () => {
+    for (const queue of [
+      [[], [], [{ id: 'c1' }]],
+      [[], [{ id: 'c0', durationMonths: 0 }], [{ id: 'c1' }]],
+      [[{ id: 'running' }], [{ id: 'c1' }]],
+    ]) {
+      const { db, updates } = makeDb(queue);
+      await expect(makeService(db).activateCard(db, 'm1', 'c1')).rejects.toThrow(ConflictException);
+      expect(updates).toEqual([]);
+    }
   });
 
   it("404 for a card that isn't the member's", async () => {
-    const { db } = makeDb([[], []]);
+    const { db } = makeDb([[], [], []]);
     await expect(makeService(db).activateCard(db, 'm1', 'c1')).rejects.toThrow(NotFoundException);
   });
 });
@@ -600,12 +642,12 @@ describe('newerPackageBought («—» / «Не списувати» must not rev
     expect(selects()).toBe(1);
   });
 
-  it('a newer package of that type: true', async () => {
+  it('a newer package of that type, already started: true', async () => {
     const { db } = makeDb([[spent], [{ id: 'p2' }]]);
     expect(await makeService(db).newerPackageBought(db, 'b1')).toBe(true);
   });
 
-  it('no newer one: false', async () => {
+  it('no newer one started (none, or bought ahead and waiting): false', async () => {
     const { db } = makeDb([[spent], []]);
     expect(await makeService(db).newerPackageBought(db, 'b1')).toBe(false);
   });

@@ -1,12 +1,9 @@
-import type { AssignedType, TrainingPackage } from "@/lib/api";
+import type { AssignedType, MyPurchases } from "@/lib/api";
 
 const SERVICE_TYPES: AssignedType[] = ["personal", "split"];
 
-// No buying ahead, per type (as the backend checks): a type is buyable once none of its trainings are left
-// in a waiting or active package. Personal left still lets the member buy split, and the other way round
-export function buyableServiceTypes(packages: TrainingPackage[]): AssignedType[] {
-  return SERVICE_TYPES.filter(
-    (type) =>
-      !packages.some((p) => p.trainingType === type && p.left > 0 && (p.state === "waiting" || p.state === "active")),
-  );
+// The trainer service types that can be bought now: the backend decides per type (buy-ahead.ts: the next one once
+// the current package has 2 or fewer left; singles several at a time)
+export function buyableServiceTypes(canBuy: MyPurchases["canBuy"]): AssignedType[] {
+  return SERVICE_TYPES.filter((type) => canBuy[type]);
 }

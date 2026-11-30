@@ -13,9 +13,9 @@ const plusDays = (date: string, days: number) => {
 const recent = (lastDay: string, today: string) => today <= plusDays(lastDay, LOST_SHOWN_DAYS);
 
 // The last club card, burned (not started in time) or ended, while a week has not passed. A day pass burned with a
-// missed training is never shown (gone, like a used training); a current card hides it (card is then non-null)
-export function lostCard({ card, lastCard }: MyPurchases, today: string) {
-  if (card || !lastCard) return null;
+// missed training is never shown (gone, like a used training); a current card hides it
+export function lostCard({ cards, lastCard }: MyPurchases, today: string) {
+  if (cards.length > 0 || !lastCard) return null;
   if (lastCard.state === "expired") return recent(lastCard.validUntil, today) ? lastCard : null;
   if (lastCard.state === "burned" && !lastCard.forfeitedOn) return recent(lastCard.activateBy, today) ? lastCard : null;
   return null;

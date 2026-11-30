@@ -971,13 +971,13 @@ describe('Marks close 3 days after the training (now 20.10)', () => {
   });
 });
 
-describe('A training never goes back into a package once a newer one of that type is bought', () => {
+describe('A training never goes back into a package once a newer one of that type has started', () => {
   it('«—» refused: 409, the mark stays', async () => {
     const entitlements = { syncSpend: jest.fn(), newerPackageBought: jest.fn().mockResolvedValue(true) };
     const { db } = makeDb([[{ id: 'b1', localDate: '2026-10-20' }]]);
     await expect(
       makeAttendance(db, entitlements).updateBookingAttendance('b1', { status: 'UNMARKED' }, TRAINER),
-    ).rejects.toThrow('Newer package bought');
+    ).rejects.toThrow('Newer package started');
     expect(db.delete).not.toHaveBeenCalled();
   });
 
@@ -992,7 +992,7 @@ describe('A training never goes back into a package once a newer one of that typ
     const entitlements = { waiveSpend: jest.fn(), newerPackageBought: jest.fn().mockResolvedValue(true) };
     const { db } = makeDb([[{ id: 'b1', refundStatus: null, localDate: '2026-10-20' }]]);
     await expect(makeAttendance(db, entitlements).waiveCancelFee('b1', TRAINER)).rejects.toThrow(
-      'Newer package bought',
+      'Newer package started',
     );
     expect(entitlements.waiveSpend).not.toHaveBeenCalled();
   });

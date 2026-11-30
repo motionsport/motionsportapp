@@ -80,6 +80,7 @@ function makeService(db: any, now: DateTime, packages: unknown[] = [], groupPass
   const mockEntitlements = {
     packagesOf: jest.fn().mockResolvedValue(packages),
     gymCardsOf: jest.fn().mockResolvedValue(new Map()),
+    cardsOf: jest.fn().mockResolvedValue([]),
     groupPassLeft: jest.fn().mockResolvedValue(groupPassLeft),
     groupPackageLeft: jest.fn().mockResolvedValue(new Map(groupPackageLeft ? [['member-1', groupPackageLeft]] : [])),
   };

@@ -124,8 +124,8 @@ export type PassState = CardState | "used";
 type NotActivated = { validFrom: null; validUntil: null };
 type Activated = { validFrom: string; validUntil: string };
 
-// Current card; activateBy = last day to activate a waiting one
-export type ClubCard = { id: string; label: string; activateBy: string } & (
+// A card waiting or active; activateBy = last day to activate a waiting one; durationMonths 0 = «Разове відвідування»
+export type ClubCard = { id: string; label: string; activateBy: string; durationMonths: number } & (
   { state: "waiting"; validUntil: null } | { state: "active"; validUntil: string }
 );
 
@@ -136,6 +136,7 @@ export type AdminClubCard = {
   activateBy: string;
   forfeitedOn: string | null;
   source: "purchase" | "manual";
+  canActivate: boolean; // «Активувати з сьогодні»: next in the queue, no other card running today
 } & (({ state: "waiting" | "burned" } & NotActivated) | ({ state: "active" | "expired" } & Activated));
 
 // The first attendance mark activates a package, so a used one is always activated
@@ -182,7 +183,7 @@ export interface CashRequest extends Purchase {
 }
 
 export interface MemberPurchases {
-  card: ClubCard | null;
+  canAddCard: boolean; // «+ Додати абонемент з рецепції»: the same rule as buying in the app
   cards: AdminClubCard[];
   packages: TrainingPackage[];
   purchases: (Purchase & { decidedBy: string | null })[];
@@ -243,7 +244,10 @@ export type PermanentDiscountState = { percent: number; kind: PermanentKind | nu
 
 export interface MyPurchases {
   catalog: { clubCards: CatalogItem[]; services: CatalogItem[]; groupPasses: CatalogItem[] };
-  card: ClubCard | null;
+  // Waiting or active, in the order they start: the running one, then the ones waiting their turn
+  cards: ClubCard[];
+  // What can be bought now: the next one only near the end of the current one (backend buy-ahead.ts)
+  canBuy: { clubCard: boolean; group: boolean; personal: boolean; split: boolean };
   // Latest card in any state, to say it burned / expired when there is no current one
   lastCard:
     | ({ label: string; activateBy: string; forfeitedOn: string | null } & (
@@ -455,7 +459,8 @@ export interface AssignedSlotView {
   packageEnding: { validUntil: string; endsInDays: number } | null;
   started: boolean;
   hasCard: boolean; // a club card lets the member into the gym that day (active over it, or waiting)
-  cardEndsOn: string | null; // the card active today ends before the training (a new one only once it ends)
+  cardEndsOn: string | null; // the card active today ends before the training, a new one can't be bought yet
+  cardBuyFrom: string | null; // from that day a new one can be bought (2 days before cardEndsOn)
 }
 
 export interface EndingPackage {

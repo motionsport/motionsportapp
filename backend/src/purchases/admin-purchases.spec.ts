@@ -72,7 +72,7 @@ function makeService(db: any) {
     activate: jest.fn().mockResolvedValue(undefined),
     addManualCard: jest.fn().mockResolvedValue({ id: 'card-new', discountUah: 0 }),
     activateCard: jest.fn(),
-    usableCard: jest.fn().mockResolvedValue(null),
+    cardsOf: jest.fn().mockResolvedValue([]),
   };
   const notifications = { enqueueAndProcess: jest.fn().mockResolvedValue(undefined) };
   const svc = new AdminPurchasesService({ db } as any, { now: () => NOW }, entitlements as any, notifications as any);
@@ -157,7 +157,7 @@ describe('Trainer — client purchases', () => {
   it('409 when the client already has a club card (active or waiting), nothing added', async () => {
     const { db } = makeDb([[{ id: 'm1' }]]);
     const { svc, entitlements } = makeService(db);
-    entitlements.usableCard.mockResolvedValue({ id: 'c1', state: 'waiting' });
+    entitlements.cardsOf.mockResolvedValue([{ id: 'c1', state: 'waiting', durationMonths: 1, validUntil: null }]);
     await expect(svc.addCard('trainer-1', 'm1', 'price-card', false)).rejects.toThrow(ConflictException);
     expect(entitlements.addManualCard).not.toHaveBeenCalled();
   });
@@ -169,10 +169,8 @@ describe('Trainer — client purchases', () => {
     const { svc, entitlements } = makeService(db);
     await svc.addCard('trainer-1', 'm1', 'price-card', false);
     expect(mockLockMember).toHaveBeenCalledWith(tx, 'm1');
-    expect(entitlements.usableCard).toHaveBeenCalledWith('m1', tx);
-    expect(mockLockMember.mock.invocationCallOrder[0]).toBeLessThan(
-      entitlements.usableCard.mock.invocationCallOrder[0],
-    );
+    expect(entitlements.cardsOf).toHaveBeenCalledWith('m1', tx);
+    expect(mockLockMember.mock.invocationCallOrder[0]).toBeLessThan(entitlements.cardsOf.mock.invocationCallOrder[0]);
     expect(entitlements.addManualCard).toHaveBeenCalledWith(tx, 'm1', 'trainer-1', 'price-card', {
       activateNow: false,
       applyDiscount: false,

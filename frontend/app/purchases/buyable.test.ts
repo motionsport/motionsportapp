@@ -1,30 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { TrainingPackage } from "@/lib/api";
 import { buyableServiceTypes } from "./buyable";
 
-const pkg = (trainingType: TrainingPackage["trainingType"], left: number, state: TrainingPackage["state"]) =>
-  ({ trainingType, left, state }) as TrainingPackage;
+const canBuy = (personal: boolean, split: boolean) => ({ clubCard: true, group: true, personal, split });
 
 describe("buyableServiceTypes", () => {
-  it("nothing left: both types", () => {
-    expect(buyableServiceTypes([])).toEqual(["personal", "split"]);
-    expect(buyableServiceTypes([pkg("personal", 0, "used")])).toEqual(["personal", "split"]);
-  });
-
-  it("split left: personal only; personal left: split only", () => {
-    expect(buyableServiceTypes([pkg("split", 6, "waiting"), pkg("personal", 0, "used")])).toEqual(["personal"]);
-    expect(buyableServiceTypes([pkg("personal", 3, "active")])).toEqual(["split"]);
-  });
-
-  it("both left: none", () => {
-    expect(buyableServiceTypes([pkg("split", 1, "active"), pkg("personal", 2, "waiting")])).toEqual([]);
-  });
-
-  it("burned or expired trainings don't count, and group passes don't either", () => {
-    expect(buyableServiceTypes([pkg("split", 4, "burned"), pkg("personal", 2, "expired")])).toEqual([
-      "personal",
-      "split",
-    ]);
-    expect(buyableServiceTypes([pkg("group", 10, "active")])).toEqual(["personal", "split"]);
+  it("the types the backend allows, in a fixed order", () => {
+    expect(buyableServiceTypes(canBuy(true, true))).toEqual(["personal", "split"]);
+    expect(buyableServiceTypes(canBuy(false, true))).toEqual(["split"]);
+    expect(buyableServiceTypes(canBuy(true, false))).toEqual(["personal"]);
+    expect(buyableServiceTypes(canBuy(false, false))).toEqual([]);
   });
 });

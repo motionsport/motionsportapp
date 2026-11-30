@@ -38,7 +38,8 @@ function TrainingDots({ done, total }: { done: number; total: number }) {
   );
 }
 
-export function PackageCard({ p }: { p: TrainingPackage }) {
+// queued: bought ahead, an older one of that type is spent first
+export function PackageCard({ p, queued = false }: { p: TrainingPackage; queued?: boolean }) {
   return (
     <div className="rounded-xl border border-line bg-surface p-4">
       <div className="flex items-baseline justify-between space-x-3">
@@ -60,6 +61,8 @@ export function PackageCard({ p }: { p: TrainingPackage }) {
         ) : p.state === "active" ? (
           // Already running with nothing marked yet (brought over by an invite): nothing left to start
           `Ще ${p.left} попереду`
+        ) : queued ? (
+          `Почнеться після попереднього · ${p.total} попереду`
         ) : (
           `Почнеться з першого тренування · ${p.total} попереду`
         )}

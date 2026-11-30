@@ -31,6 +31,7 @@ import { groupTimeError, slotOpensAt } from '../trainer-schedule/rules';
 import { loadFreezes } from '../freezes/freeze.store';
 import { frozenOn, plusDays } from '../freezes/rules';
 import { lateCancelledSlotIds } from '../booking/group-booking';
+import { canBuyCard, cardBuyFrom } from '../purchases/buy-ahead';
 import { cardUsableOn, packageEnding, passUsableOn } from '../purchases/validity';
 import { reminderWindow } from './booking-reminder';
 import { morningAnnouncement } from './morning-announcement';
@@ -418,13 +419,16 @@ export class ScheduleService {
     // «На цей день у вас немає абонемента в зал»: a package pays for the training, the gym needs a club card too
     const cards = (await this.entitlements.gymCardsOf([memberId])).get(memberId) ?? [];
     const today = now.toISODate()!;
-    // A card active today that ends before the training: a new one can be bought only once it ends
+    // A card active today that ends before the training, while a new one can't be bought yet (buy-ahead.ts)
     const activeNow = cards.find((c) => c.validFrom && c.validFrom <= today && today <= c.validUntil!);
+    const canBuy = canBuyCard(await this.entitlements.cardsOf(memberId), today);
+    const buyFrom = activeNow && !canBuy ? cardBuyFrom(activeNow.validUntil!) : null;
 
     return visible.map((r) => ({
       ...r,
       hasCard: cards.some((c) => cardUsableOn(c, r.localDate)),
-      cardEndsOn: activeNow && activeNow.validUntil! < r.localDate ? activeNow.validUntil : null,
+      cardEndsOn: buyFrom && activeNow!.validUntil! < r.localDate ? activeNow!.validUntil : null,
+      cardBuyFrom: buyFrom && activeNow!.validUntil! < r.localDate ? buyFrom : null,
       isMyBooking: mine.some((b) => b.slotId === r.id),
       spent: mine.some((b) => b.slotId === r.id && !!b.spentFrom),
       packageLeft: leftFor(r.trainingType, r.localDate),

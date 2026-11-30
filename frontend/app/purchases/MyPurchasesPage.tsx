@@ -72,7 +72,7 @@ export function MyPurchasesPage({ startType, startCard }: { startType?: Assigned
   // A new client has nothing yet: no «Що у вас є», straight to «Купити»
   const hasItems =
     !!data &&
-    (!!data.card ||
+    (data.cards.length > 0 ||
       !!lostCard(data, today) ||
       current.length > 0 ||
       lost.length > 0 ||
@@ -96,8 +96,9 @@ export function MyPurchasesPage({ startType, startCard }: { startType?: Assigned
           {hasItems && <h2 className={sectionTitle}>Що у вас є</h2>}
           <ClubCardBlock data={data} today={today} />
 
-          {current.map((p) => (
-            <PackageCard key={p.id} p={p} />
+          {/* Oldest first: one of a type after an older one waits its turn */}
+          {current.map((p, i) => (
+            <PackageCard key={p.id} p={p} queued={current.slice(0, i).some((o) => o.trainingType === p.trainingType)} />
           ))}
 
           {lost.map((p) => (

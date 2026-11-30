@@ -132,7 +132,12 @@ const GROUP_SLOT = [{ trainingType: 'group' }];
 
 function makeService(db: any, opts: { card?: unknown; packages?: unknown[] } = {}) {
   const entitlements = {
-    usableCard: jest.fn().mockResolvedValue(opts.card ?? null),
+    // A card with no state given is a month card running for a while: no new one yet
+    cardsOf: jest
+      .fn()
+      .mockResolvedValue(
+        opts.card ? [{ durationMonths: 1, state: 'active', validUntil: '2027-06-01', ...opts.card }] : [],
+      ),
     packagesOf: jest.fn().mockResolvedValue(opts.packages ?? []),
   };
   const payments = { checkoutPurchase: jest.fn().mockResolvedValue({ data: 'd', signature: 's' }) };
@@ -315,9 +320,9 @@ describe('Purchases — create', () => {
     expect(inserts).toEqual([]);
   });
 
-  it('409 for more personal trainings while the member still has some to use', async () => {
+  it('409 for more personal trainings while a package has more than 2 left', async () => {
     const { db, inserts } = makeDb([[{ ...PERSONAL, trainingType: 'personal' }]]);
-    const packages = [{ trainingType: 'personal', state: 'active', left: 2 }];
+    const packages = [{ trainingType: 'personal', state: 'active', total: 8, left: 3 }];
     await expect(
       makeService(db, { card: { id: 'c' }, packages }).svc.create('m1', {
         priceItemIds: ['price-p8'],
@@ -342,9 +347,40 @@ describe('Purchases — create', () => {
     ).resolves.toEqual(expect.objectContaining({ purchaseId: 'purchase-1' }));
   });
 
-  it('409 for a group pass while the member still has group trainings to use', async () => {
+  it('buying ahead: a package with 2 left, or singles not used yet, let the next one be bought', async () => {
+    for (const packages of [
+      [{ trainingType: 'personal', state: 'active', total: 8, left: 2 }],
+      [
+        { trainingType: 'personal', state: 'waiting', total: 1, left: 1 },
+        { trainingType: 'personal', state: 'waiting', total: 1, left: 1 },
+      ],
+    ]) {
+      const { db } = makeDb([[{ ...PERSONAL, trainingType: 'personal' }], MEMBER, []]);
+      await expect(
+        makeService(db, { card: { id: 'c' }, packages }).svc.create('m1', {
+          priceItemIds: ['price-p8'],
+          method: 'LIQPAY',
+        }),
+      ).resolves.toEqual(expect.objectContaining({ purchaseId: 'purchase-1' }));
+    }
+  });
+
+  it('a club card ahead: from 2 days before the running one ends; «Разове відвідування» any time', async () => {
+    const running = { id: 'c', state: 'active', validUntil: '2026-10-25' };
+    const { db } = makeDb([[CARD], MEMBER, []]);
+    await expect(
+      makeService(db, { card: running }).svc.create('m1', { priceItemIds: ['price-card'], method: 'LIQPAY' }),
+    ).resolves.toEqual(expect.objectContaining({ purchaseId: 'purchase-1' }));
+    const dayPass = { id: 'd', state: 'waiting', durationMonths: 0, validUntil: null };
+    const b = makeDb([[CARD], MEMBER, []]);
+    await expect(
+      makeService(b.db, { card: dayPass }).svc.create('m1', { priceItemIds: ['price-card'], method: 'LIQPAY' }),
+    ).resolves.toEqual(expect.objectContaining({ purchaseId: 'purchase-1' }));
+  });
+
+  it('409 for a group pass while a group package bought ahead is waiting', async () => {
     const { db } = makeDb([[{ ...GROUP, trainingType: 'group' }]]);
-    const packages = [{ trainingType: 'group', state: 'waiting', left: 10 }];
+    const packages = [{ trainingType: 'group', state: 'waiting', total: 10, left: 10 }];
     await expect(
       makeService(db, { packages }).svc.create('m1', { priceItemIds: ['price-g'], method: 'LIQPAY' }),
     ).rejects.toThrow(ConflictException);
@@ -701,7 +737,7 @@ describe('Purchases — what the member sees', () => {
       [{ label: 'Денний · 1 місяць', activateBy: '2026-10-22', validFrom: null, validUntil: null }],
     ]);
     const result = await makeService(db).svc.getForMember('m1');
-    expect(result.card).toBeNull();
+    expect(result.cards).toEqual([]);
     expect(result.lastCard).toEqual({
       label: 'Денний · 1 місяць',
       state: 'burned',

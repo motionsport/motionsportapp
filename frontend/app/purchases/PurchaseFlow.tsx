@@ -107,7 +107,7 @@ export function PurchaseFlow({
   const [offer, setOffer] = useState(mode === "offer");
   const offerIds = data.specialOffer?.serviceIds ?? [];
 
-  const needsCard = !data.card;
+  const needsCard = data.cards.length === 0;
   const service = data.catalog.services.find((s) => s.id === serviceId);
   const club = data.catalog.clubCards.find((c) => c.id === clubId);
   const pass = data.catalog.groupPasses.find((p) => p.id === passId);
@@ -134,8 +134,8 @@ export function PurchaseFlow({
   // «Постійна знижка» / «Знижка іменинника» goes on a club card for a period by itself; the backend applies it again
   const permanentUah = permanentPreview(lines, data.permanentDiscount?.percent);
   const payUah = total - permanentUah - (applied ? preview.discountUah : 0);
-  // Only types with nothing left (the backend refuses the others): split left still lets the member buy personal
-  const buyable = buyableServiceTypes(data.packages);
+  // Only the types that can be bought now (the backend refuses the others)
+  const buyable = buyableServiceTypes(data.canBuy);
   const groups = SERVICE_GROUPS.filter((g) => buyable.includes(g.type) && (!startType || g.type === startType));
 
   const pay = async (method: PurchaseMethod) => {

@@ -53,8 +53,8 @@ export function AssignedSlotCard({ slot, onMutate }: AssignedSlotCardProps) {
                 {/* The package pays for the training, the gym needs a club card for that day too */}
                 {!slot.hasCard && !slot.started && (
                   <WarnNote title="На цей день у вас немає абонемента в зал">
-                    {slot.cardEndsOn
-                      ? `Абонемент діє до ${ddmm(slot.cardEndsOn)}. Новий можна купити, коли він закінчиться.`
+                    {slot.cardEndsOn && slot.cardBuyFrom
+                      ? `Абонемент діє до ${ddmm(slot.cardEndsOn)}. Новий можна купити з ${ddmm(slot.cardBuyFrom)}.`
                       : null}
                   </WarnNote>
                 )}

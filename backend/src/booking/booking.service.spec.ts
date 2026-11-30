@@ -660,10 +660,30 @@ describe('BookingService — late cancellation', () => {
     expect(db.insert).not.toHaveBeenCalled();
   });
 
-  it('a single personal training under 2 hours before burns the waiting «Разове відвідування»', async () => {
-    const { sets, run } = cancelAt(kyivAt(17, 30), single, [single]);
-    await run();
+  it('a single personal training under 2 hours before burns the «Разове відвідування» next in the queue', async () => {
+    // Reads: the booking, the spend, no card running today, the next card in the queue, the member's name
+    const { db, sets } = makeDb([
+      [{ ...booking, ...slot, localDate: TODAY }],
+      [single],
+      [],
+      [{ id: 'card-1', durationMonths: 0 }],
+      [{ displayName: 'Оля' }],
+    ]);
+    await makeService(db, kyivAt(17, 30), 1, single).cancel('member-1', 'slot-p', 'захворіла');
     expect(sets).toContainEqual({ forfeitedOn: TODAY });
+  });
+
+  it('a month card next in the queue (or one running today): nothing burns', async () => {
+    for (const reads of [[[], [{ id: 'card-1', durationMonths: 1 }]], [[{ id: 'running' }]]]) {
+      const { db, sets } = makeDb([
+        [{ ...booking, ...slot, localDate: TODAY }],
+        [single],
+        ...reads,
+        [{ displayName: 'Оля' }],
+      ]);
+      await makeService(db, kyivAt(17, 30), 1, single).cancel('member-1', 'slot-p', 'захворіла');
+      expect(sets).not.toContainEqual({ forfeitedOn: TODAY });
+    }
   });
 
   it('the last training of a package brought over by an invite: the «Разове відвідування» keeps waiting', async () => {

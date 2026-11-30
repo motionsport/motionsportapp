@@ -13,10 +13,11 @@ import {
   purchases,
   trainingSlots,
 } from '../database/schema';
-import { EntitlementsService } from './entitlements.service';
+import { EntitlementsService, nextCardOn } from './entitlements.service';
 import { NotificationService } from '../notifications/notification.service';
 import { cancelGuests, freeSeats, lockMember } from '../booking/group-booking';
 import { cardState } from './validity';
+import { canBuyCard } from './buy-ahead';
 import { memberFrozenOn } from '../freezes/freeze.store';
 import { requireVisibleMember } from '../schedule/default-trainer';
 import { purchaseViews } from './purchase-views';
@@ -156,12 +157,17 @@ export class AdminPurchasesService {
       history.map((h) => h.id),
     );
 
+    const today = this.clock.now().toISODate()!;
+    // «Активувати з сьогодні» only on the card next in the queue, none while another is running
+    const next = await nextCardOn(this.database.db, memberId, today);
     return {
-      card: await this.entitlements.usableCard(memberId),
+      // «+ Додати абонемент з рецепції»: the same rule as buying in the app (buy-ahead.ts)
+      canAddCard: canBuyCard(await this.entitlements.cardsOf(memberId), today),
       cards: cards.map(({ purchaseItemId, ...c }) => ({
         ...c,
-        state: cardState(c, this.clock.now().toISODate()!),
+        state: cardState(c, today),
         source: purchaseItemId ? 'purchase' : 'manual',
+        canActivate: c.id === next?.id,
       })),
       packages: await this.entitlements.packagesOf(memberId),
       purchases: views.map((v) => ({ ...v, decidedBy: history.find((h) => h.id === v.id)?.decidedBy ?? null })),
@@ -182,8 +188,10 @@ export class AdminPurchasesService {
       // Serialises with a concurrent add (finds this card) and a freeze approval
       await lockMember(tx, memberId);
       await this.rejectFrozen(tx, memberId);
-      if (await this.entitlements.usableCard(memberId, tx)) throw new ConflictException(apiError('CLUB_CARD_EXISTS'));
       const today = this.clock.now().toISODate()!;
+      if (!canBuyCard(await this.entitlements.cardsOf(memberId, tx), today)) {
+        throw new ConflictException(apiError('CLUB_CARD_EXISTS'));
+      }
       // «Постійна знижка» / «Знижка іменинника» go on by themselves, like in the app
       const permanentKind = await discountKindNow(tx, memberId, today);
       const card = await this.entitlements.addManualCard(tx, memberId, trainerId, priceItemId, {

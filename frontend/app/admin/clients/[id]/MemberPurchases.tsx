@@ -174,9 +174,10 @@ export function MemberPurchases({ memberId, onChanged }: { memberId: string; onC
                 <p className="text-subtle text-xs mt-1">
                   {cardDates(c)}
                   {c.source === "manual" && " · додано тренером"}
+                  {c.state === "waiting" && !c.canActivate && " · у черзі, після попереднього"}
                 </p>
               </div>
-              {c.state === "waiting" && (
+              {c.canActivate && (
                 <button
                   type="button"
                   onClick={() => activate(c.id)}
@@ -262,8 +263,8 @@ export function MemberPurchases({ memberId, onChanged }: { memberId: string; onC
             )}
           </div>
         ) : (
-          // Only without a current club card (none, expired or burned)
-          !data.card && (
+          // As in the app: none, or the next one near the end of the current one
+          data.canAddCard && (
             <button type="button" onClick={openAddCard} className="text-accent text-xs hover:underline mt-2">
               + Додати абонемент з рецепції
             </button>
