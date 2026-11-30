@@ -31,8 +31,10 @@ const SKIP_REASONS: Record<SkippedTraining["reason"], string> = {
 // Skipped trainings: one line per date and reason. No counts from the server: nothing was added now
 // (the trainings appear on the next schedule load)
 function savedText(autoCreate: boolean, added?: number, skipped?: SkippedTraining[]) {
-  if (!autoCreate || added === undefined || skipped === undefined) return { text: "Збережено", skipped: [] };
-  if (added === 0 && skipped.length === 0) return { text: "Збережено. Усі тренування вже в календарі", skipped: [] };
+  if (!autoCreate || added === undefined || skipped === undefined)
+    return { text: "Збережено", skipped: [], skippedCount: 0 };
+  if (added === 0 && skipped.length === 0)
+    return { text: "Збережено. Усі тренування вже в календарі", skipped: [], skippedCount: 0 };
   const lines: { key: string; date: string; times: string[]; reason: string }[] = [];
   for (const s of skipped) {
     const key = `${s.date}|${s.reason}`;
@@ -43,6 +45,7 @@ function savedText(autoCreate: boolean, added?: number, skipped?: SkippedTrainin
   return {
     text: `Збережено. У календар додано ${trainingsCount(added)}`,
     skipped: lines.map((l) => `${shortDate(l.date)} о ${listTimes(l.times)} (${l.reason})`),
+    skippedCount: skipped.length,
   };
 }
 
@@ -67,7 +70,7 @@ export default function GroupSchedulePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   // Result of the last save; cleared on edit
-  const [saved, setSaved] = useState<{ text: string; skipped: string[] } | null>(null);
+  const [saved, setSaved] = useState<ReturnType<typeof savedText> | null>(null);
   // Changed since loaded or last saved: «Є незбережені зміни» over «Зберегти»
   const [dirty, setDirty] = useState(false);
 
@@ -260,36 +263,43 @@ export default function GroupSchedulePage() {
             </button>
           </div>
 
-          {error && (
-            <p role="alert" className="text-danger text-sm">
-              {error}
-            </p>
-          )}
-          {saved && (
-            <div className="space-y-2">
-              <p className="text-accent text-sm">{saved.text}</p>
-              {saved.skipped.length > 0 && (
-                <div className="text-sm">
-                  <p className="text-heading">Не додано:</p>
-                  <ul className="text-muted space-y-1 mt-1">
-                    {saved.skipped.map((line) => (
-                      <li key={line}>• {line}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+          {/* The list can be long: it stays at the end of the page, the bar over «Зберегти» gives only the count */}
+          {saved && saved.skipped.length > 0 && (
+            <div className="text-sm">
+              <p className="text-heading">Не додано:</p>
+              <ul className="text-muted space-y-1 mt-1">
+                {saved.skipped.map((line) => (
+                  <li key={line}>• {line}</li>
+                ))}
+              </ul>
             </div>
           )}
 
           {/* On a phone stuck to the bottom of the screen: after «+ час» up the page, «Зберегти» was out of sight */}
           <div className="max-sm:sticky max-sm:bottom-0 max-sm:-mx-5 max-sm:px-5 max-sm:pt-3 max-sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-sm:bg-surface max-sm:border-t max-sm:border-line">
-            {dirty && (
+            {/* The result right over the button, where the trainer looks after pressing it */}
+            {error ? (
+              <p role="alert" className="text-danger text-sm text-center mb-2">
+                {error}
+              </p>
+            ) : dirty ? (
               // A warn badge, so it stands out over the button
               <p role="status" className="text-center mb-2">
                 <Badge tone="warn" size="status">
                   ⚠ Є незбережені зміни
                 </Badge>
               </p>
+            ) : (
+              saved && (
+                <div role="status" className="text-base text-center mb-2">
+                  <p className="text-accent">{saved.text}</p>
+                  {saved.skippedCount > 0 && (
+                    <p className="text-subtle text-xs mt-0.5">
+                      Не додано {trainingsCount(saved.skippedCount)}, список у кінці сторінки
+                    </p>
+                  )}
+                </div>
+              )
             )}
             <button
               type="button"
