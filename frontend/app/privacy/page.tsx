@@ -1,4 +1,5 @@
 import { PageLayout } from "@/components/ui/PageLayout";
+import { BackButton } from "./BackButton";
 
 // Who processes the data: the gym's ФОП, as in TRANSFER_RECIPIENT (the account for transfers)
 const OWNER = "ФОП Тест Тренер";
@@ -10,8 +11,8 @@ const SECTION = "font-geologica font-semibold text-heading uppercase mb-2 mt-6";
 // Static, like «Графік і адреса»
 export default function PrivacyPage() {
   return (
-    <PageLayout variant="top">
-      <h1 className="font-geologica font-semibold text-2xl sm:text-display text-heading uppercase mb-6">
+    <PageLayout variant="top" action={<BackButton />}>
+      <h1 className="font-geologica font-semibold text-[28px]/[30px] sm:text-display text-heading uppercase mb-6">
         Політика конфіденційності
       </h1>
       <div className="text-body text-base space-y-3">

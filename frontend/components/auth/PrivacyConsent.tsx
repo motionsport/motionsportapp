@@ -4,12 +4,12 @@ import Link from "next/link";
 // The link opens in a new tab, so the form keeps what was typed
 export function PrivacyConsent({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <label className="flex items-start space-x-3 text-body text-xs">
+    <label className="flex items-center space-x-3 text-body text-xs">
       <input
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="w-4 h-4 mt-0.5 shrink-0 accent-accent"
+        className="w-4 h-4 shrink-0 accent-accent"
       />
       <span>
         Погоджуюся з{" "}
