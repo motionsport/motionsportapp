@@ -17,7 +17,7 @@ import { VacancyAlertsService } from '../notifications/vacancy-alerts.service';
 import { ClockService } from '../clock/clock.service';
 import { GROUP_TYPE, isAssignedType, slotStartsAt } from '../schedule/training-types';
 import { getMemberTrainerId } from '../schedule/default-trainer';
-import { EntitlementsService, hasWaitingDayPass, useDayPass } from '../purchases/entitlements.service';
+import { boughtSingle, EntitlementsService, hasWaitingDayPass, useDayPass } from '../purchases/entitlements.service';
 import {
   cancelGuests,
   freeSeats,
@@ -302,7 +302,7 @@ export class BookingService {
       // Under 2 hours a single personal / split training takes the waiting «Разове відвідування» with it
       dayPass:
         fee === 'FULL' &&
-        payer?.total === 1 &&
+        boughtSingle(payer) &&
         isAssignedType(row.trainingType) &&
         (await hasWaitingDayPass(this.database.db, memberId, row.localDate)),
       refundUah: fee === 'HALF' && payer?.amountUah != null ? halfBack(payer.amountUah) : null,
@@ -347,7 +347,8 @@ export class BookingService {
       .limit(1);
     const fee = cancelFee(trainingType, msBefore, spent?.total ?? null, spent?.amountUah != null);
     if (fee !== 'FULL') await tx.update(bookings).set({ cancelFee: fee }).where(eq(bookings.id, bookingId));
-    if (fee === 'FULL' && spent?.total === 1 && isAssignedType(trainingType)) await useDayPass(tx, memberId, localDate);
+    if (fee === 'FULL' && boughtSingle(spent) && isAssignedType(trainingType))
+      await useDayPass(tx, memberId, localDate);
     if (fee === 'HALF' && spent.amountUah != null && spent.purchaseId && halfBack(spent.amountUah) > 0) {
       await tx.insert(cancelRefunds).values({
         bookingId,

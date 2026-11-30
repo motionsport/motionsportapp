@@ -261,10 +261,16 @@ describe('Entitlements — spends', () => {
   });
 
   it('✗ on a single personal / split training burns the waiting «Разове відвідування»', async () => {
-    const { db, updates } = makeDb([[booking({ presence: 'ABSENT' })], [pack({ total: 1 })], []]);
+    const { db, updates } = makeDb([[booking({ presence: 'ABSENT' })], [pack({ total: 1, purchaseId: 'pu1' })], []]);
     await makeService(db).syncSpend(db, 'b1');
     const card = updates.find((u) => u.table === clubCards);
     expect(card).toEqual({ table: clubCards, set: { forfeitedOn: '2026-10-25' } });
+  });
+
+  it('✗ on the last training of a package brought over by an invite: the day pass stays', async () => {
+    const { db, updates } = makeDb([[booking({ presence: 'ABSENT' })], [pack({ total: 1, purchaseId: null })], []]);
+    await makeService(db).syncSpend(db, 'b1');
+    expect(updates.some((u) => u.table === clubCards)).toBe(false);
   });
 
   it('✗ from a package or a group training: the club card keeps waiting', async () => {

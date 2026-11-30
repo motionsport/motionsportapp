@@ -666,6 +666,13 @@ describe('BookingService — late cancellation', () => {
     expect(sets).toContainEqual({ forfeitedOn: TODAY });
   });
 
+  it('the last training of a package brought over by an invite: the «Разове відвідування» keeps waiting', async () => {
+    const brought = { total: 1, amountUah: null, purchaseId: null };
+    const { sets, run } = cancelAt(kyivAt(17, 30), brought, [brought]);
+    await run();
+    expect(sets).not.toContainEqual({ forfeitedOn: TODAY });
+  });
+
   it('half back (2 to 12 hours) or a pass: the «Разове відвідування» keeps waiting', async () => {
     for (const [now, payer] of [
       [kyivAt(15), single],

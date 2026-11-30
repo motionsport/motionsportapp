@@ -55,6 +55,11 @@ export async function startWaitingCard(tx: Tx, memberId: string, date: string) {
 // A single personal / split training missed (✗, or cancelled under 2 hours: fee FULL) burns, and so does the
 // waiting «Разове відвідування» for it (the special offer's gift too): «Згоріла». A month card is not touched by
 // a miss. Half refund (2-12 hours): the day pass stays. «Не списувати» gives it back (restoreDayPass)
+// A single training bought in the app (or at the reception through a purchase): only that one takes the day pass.
+// A package brought over by an invite (no purchase) with one training left is not a single, so it doesn't
+export const boughtSingle = (p: { total: number; purchaseId: string | null } | null | undefined) =>
+  p?.total === 1 && p.purchaseId != null;
+
 export async function useDayPass(tx: Tx, memberId: string, date: string) {
   await tx
     .update(clubCards)
@@ -401,7 +406,7 @@ export class EntitlementsService {
     if (!from) return;
 
     await tx.insert(packageSpends).values({ bookingId, packageId: from.id }).onConflictDoNothing();
-    if (booking.presence === 'ABSENT' && isAssignedType(booking.trainingType) && from.total === 1) {
+    if (booking.presence === 'ABSENT' && isAssignedType(booking.trainingType) && boughtSingle(from)) {
       await useDayPass(tx, booking.memberId, booking.localDate);
     }
     if (!from.activatedOn) {
