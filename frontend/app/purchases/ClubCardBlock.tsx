@@ -1,9 +1,14 @@
 import { MyPurchases } from "@/lib/api";
 import { ddmm } from "@/lib/dates";
 import { Badge } from "@/components/ui/Badge";
+import { lostCard } from "./recentlyLost";
 
-export function ClubCardBlock({ data }: { data: MyPurchases }) {
-  const { card, lastCard } = data;
+// The current club card, or for a week the last one burned / ended (recentlyLost.ts); else nothing: the «Купити»
+// block offers one
+export function ClubCardBlock({ data, today }: { data: MyPurchases; today: string }) {
+  const { card } = data;
+  const lastCard = lostCard(data, today);
+  if (!card && !lastCard) return null;
   const [badge, badgeText, label, hint] = card
     ? card.state === "active"
       ? ["ok" as const, "Діє", card.label, `До ${ddmm(card.validUntil)}`]
@@ -13,12 +18,9 @@ export function ClubCardBlock({ data }: { data: MyPurchases }) {
           card.label,
           `Абонемент почне діяти, коли прийдете в зал. Встигніть до ${ddmm(card.activateBy)}`,
         ]
-    : // A day pass burned with a missed training is gone, like a used training: «Немає»
-      lastCard?.state === "burned" && !lastCard.forfeitedOn
-      ? ["danger" as const, "Згоріла", lastCard.label, "Не активована вчасно. Купіть нову, щоб займатися в залі"]
-      : lastCard?.state === "expired"
-        ? ["danger" as const, "Закінчилась", lastCard.label, `Діяла до ${ddmm(lastCard.validUntil)}`]
-        : ["none" as const, "Немає", null, "Потрібна, щоб займатися в залі і з тренером"];
+    : lastCard?.state === "expired"
+      ? ["danger" as const, "Закінчилась", lastCard.label, `Діяла до ${ddmm(lastCard.validUntil)}`]
+      : ["danger" as const, "Згоріла", lastCard!.label, "Не активована вчасно. Купіть нову, щоб займатися в залі"];
 
   return (
     <div className="rounded-xl border border-line bg-surface p-4">

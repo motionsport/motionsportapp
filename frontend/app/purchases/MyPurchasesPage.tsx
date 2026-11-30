@@ -6,8 +6,9 @@ import { api, AssignedType, MyFreeze, MyPurchases, statusOf } from "@/lib/api";
 import { PageLayout } from "@/components/ui/PageLayout";
 import { PurchaseFlow, PurchaseMode } from "./PurchaseFlow";
 import { FreezeBlock } from "./FreezeBlock";
-import { ddmm } from "@/lib/dates";
+import { ddmm, kyivToday } from "@/lib/dates";
 import { ClubCardBlock } from "./ClubCardBlock";
+import { lostCard, lostPackages } from "./recentlyLost";
 import { PackageCard, packageTitle } from "./PackageCard";
 import { PendingPurchase } from "./PendingPurchase";
 import { BuyBlock } from "./BuyBlock";
@@ -65,6 +66,19 @@ export function MyPurchasesPage({ startType, startCard }: { startType?: Assigned
   const pending = data?.pending;
   // No buying while a freeze is open: it moves the dates of what the member has
   const frozen = !!freeze?.freeze;
+  const current = data?.packages.filter((p) => p.state === "waiting" || p.state === "active") ?? [];
+  const today = kyivToday();
+  const lost = data ? lostPackages(data, today) : [];
+  // A new client has nothing yet: no «Що у вас є», straight to «Купити»
+  const hasItems =
+    !!data &&
+    (!!data.card ||
+      !!lostCard(data, today) ||
+      current.length > 0 ||
+      lost.length > 0 ||
+      !!data.permanentDiscount ||
+      !!data.reviewDiscount ||
+      !!pending);
   return (
     <PageLayout variant="top" loading={!data && !loadError} action={action}>
       <h1 className="font-geologica font-semibold text-title sm:text-display text-heading uppercase mb-6">
@@ -79,23 +93,19 @@ export function MyPurchasesPage({ startType, startCard }: { startType?: Assigned
 
       {data && (
         <div className="flex flex-col space-y-3">
-          <h2 className={sectionTitle}>Що у вас є</h2>
-          <ClubCardBlock data={data} />
+          {hasItems && <h2 className={sectionTitle}>Що у вас є</h2>}
+          <ClubCardBlock data={data} today={today} />
 
-          {data.packages
-            .filter((p) => p.state === "waiting" || p.state === "active")
-            .map((p) => (
-              <PackageCard key={p.id} p={p} />
-            ))}
+          {current.map((p) => (
+            <PackageCard key={p.id} p={p} />
+          ))}
 
-          {data.packages
-            .filter((p) => (p.state === "burned" || p.state === "expired") && p.left > 0)
-            .map((p) => (
-              <p key={p.id} className="text-subtle text-xs px-1">
-                {packageTitle(p)}: {p.left} з {p.total}{" "}
-                {p.state === "expired" ? `згоріли, строк до ${ddmm(p.validUntil)}` : "згоріли (не почато вчасно)"}
-              </p>
-            ))}
+          {lost.map((p) => (
+            <p key={p.id} className="text-subtle text-xs px-1">
+              {packageTitle(p)}: {p.left} з {p.total}{" "}
+              {p.state === "expired" ? `згоріли, строк до ${ddmm(p.validUntil)}` : "згоріли (не почато вчасно)"}
+            </p>
+          ))}
 
           {data.permanentDiscount && <PermanentDiscountCard discount={data.permanentDiscount} />}
 
