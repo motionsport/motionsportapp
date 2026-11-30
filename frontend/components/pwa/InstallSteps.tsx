@@ -33,9 +33,21 @@ const AddIcon = () => (
 // Chrome's install prompt event (not in the DOM types)
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 
+// How to sign in once installed: the installed app doesn't share the browser's session (iPhone keeps them apart)
+const SIGN_IN = {
+  member: {
+    done: "Встановлено. Відкрийте Motion Gym з екрана телефона і увійдіть кодом учасника та PIN.",
+    then: "Потім увійдіть у застосунку кодом учасника та PIN. Так ви отримуватимете сповіщення про запис.",
+  },
+  trainer: {
+    done: "Встановлено. Відкрийте Motion Gym з екрана телефона і увійдіть через «Вхід для команди» логіном і паролем.",
+    then: "Потім увійдіть у застосунку через «Вхід для команди» логіном і паролем. Так ви отримуватимете сповіщення про записи й оплати клієнтів.",
+  },
+};
+
 // «Встановіть застосунок»: Android one button (when Chrome offers it, else the menu item), iPhone three steps
-// (Apple gives no button). After installing, the member opens Motion Gym from the home screen and signs in
-export function InstallSteps({ env }: { env: InstallEnv }) {
+// (Apple gives no button). After installing, the person opens Motion Gym from the home screen and signs in
+export function InstallSteps({ env, who = "member" }: { env: InstallEnv; who?: keyof typeof SIGN_IN }) {
   const [prompt, setPrompt] = useState<InstallPrompt | null>(null);
   const [installed, setInstalled] = useState(false);
 
@@ -74,9 +86,7 @@ export function InstallSteps({ env }: { env: InstallEnv }) {
   return (
     <div className="flex flex-col space-y-3">
       {installed ? (
-        <p className="rounded-xl border border-teal bg-teal/10 px-4 py-3 text-sm text-accent">
-          Встановлено. Відкрийте Motion Gym з екрана телефона і увійдіть кодом учасника та PIN.
-        </p>
+        <p className="rounded-xl border border-teal bg-teal/10 px-4 py-3 text-sm text-accent">{SIGN_IN[who].done}</p>
       ) : env === "android" && prompt ? (
         <button
           type="button"
@@ -102,11 +112,7 @@ export function InstallSteps({ env }: { env: InstallEnv }) {
           ))}
         </ol>
       )}
-      {!installed && (
-        <p className="text-subtle text-xs">
-          Потім увійдіть у застосунку кодом учасника та PIN. Так ви отримуватимете сповіщення про запис.
-        </p>
-      )}
+      {!installed && <p className="text-subtle text-xs">{SIGN_IN[who].then}</p>}
     </div>
   );
 }

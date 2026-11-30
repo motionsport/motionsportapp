@@ -4,6 +4,9 @@ import Link from "next/link";
 import { reloadTo } from "@/lib/loginRedirect";
 import { api, statusOf } from "@/lib/api";
 import { PageLayout } from "@/components/ui/PageLayout";
+import { WarnNote } from "@/components/ui/WarnNote";
+import { InstallSteps } from "@/components/pwa/InstallSteps";
+import { installEnv, type InstallEnv } from "@/lib/installEnv";
 
 const FIELD = "input-field w-full border rounded-lg px-4 py-3 text-sm focus:outline-none";
 const MIN_PASSWORD = 10;
@@ -16,6 +19,8 @@ export function TrainerJoinForm({ token }: { token: string }) {
   const [repeat, setRepeat] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Signed up on a phone, outside the installed app: how to install it (then sign in there)
+  const [installFrom, setInstallFrom] = useState<InstallEnv | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -35,7 +40,13 @@ export function TrainerJoinForm({ token }: { token: string }) {
     setLoading(true);
     try {
       await api.registerTrainer(token, username, password);
-      reloadTo("/admin");
+      const standalone =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        (navigator as Navigator & { standalone?: boolean }).standalone === true;
+      const env = installEnv(navigator.userAgent, standalone, navigator.maxTouchPoints);
+      // Already in the app, or a computer: straight to the panel
+      if (env === "installed" || env === "desktop") reloadTo("/admin");
+      else setInstallFrom(env);
     } catch (err) {
       const status = statusOf(err);
       if (status === 409) setError("Такий логін уже є. Оберіть інший.");
@@ -47,6 +58,36 @@ export function TrainerJoinForm({ token }: { token: string }) {
   };
 
   if (valid === null) return <PageLayout loading />;
+
+  if (installFrom) {
+    return (
+      <PageLayout>
+        <h1 className="font-geologica font-semibold text-title sm:text-display text-heading uppercase mb-2">
+          Встановіть застосунок
+        </h1>
+        <p className="text-body text-sm mb-6">
+          Вас зареєстровано. Поставте Motion Gym на екран телефона: так приходитимуть сповіщення.
+        </p>
+        <div className="mb-6">
+          {installFrom === "inApp" ? (
+            // A messenger's own browser can't install the app
+            <WarnNote title={`Відкрийте ${window.location.host} у Safari (iPhone) або Chrome (Android)`}>
+              Звідси застосунок не встановити. Там поставте його на екран і увійдіть через «Вхід для команди».
+            </WarnNote>
+          ) : (
+            <InstallSteps env={installFrom} who="trainer" />
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => reloadTo("/admin")}
+          className="btn-ghost w-full py-3 rounded-lg border text-sm transition-colors"
+        >
+          Поки продовжити в браузері
+        </button>
+      </PageLayout>
+    );
+  }
 
   if (!valid) {
     return (
