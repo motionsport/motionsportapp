@@ -549,6 +549,8 @@ export const memberInvites = pgTable(
       .references(() => admins.id),
     displayName: text('display_name').notNull(),
     payload: jsonb('payload').notNull(),
+    // Becomes members.trainer_note: trainer-only, so kept out of the payload the client's invite page is built from
+    trainerNote: text('trainer_note'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     usedAt: timestamp('used_at', { withTimezone: true }),

@@ -5,6 +5,7 @@ import { api, MemberInviteLink, PermanentKind, PriceListItem, TrainingType } fro
 import { PageLayout } from "@/components/ui/PageLayout";
 import { AdminMenu } from "@/components/admin/AdminMenu";
 import { InviteQr } from "@/components/admin/InviteQr";
+import { NOTE_MAX } from "@/components/admin/ClientParts";
 import { errorText } from "@/lib/apiErrors";
 import { kyivToday } from "@/lib/dates";
 import { lineName } from "@/lib/prices";
@@ -31,6 +32,7 @@ export default function InviteClientPage() {
   const [cardWaiting, setCardWaiting] = useState(false);
   const [rows, setRows] = useState<PackageRow[]>([]);
   const [discount, setDiscount] = useState<PermanentKind | null>(null);
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<MemberInviteLink | null>(null);
@@ -69,6 +71,7 @@ export default function InviteClientPage() {
           clubCard: cardId ? { priceItemId: cardId, validUntil: cardWaiting ? null : cardUntil } : null,
           packages: rows.map((r) => ({ priceItemId: r.priceItemId, left: Number(r.left), validUntil: r.validUntil })),
           permanentDiscount: discount,
+          trainerNote: note.trim() || null,
         }),
       );
     } catch (err) {
@@ -240,6 +243,20 @@ export default function InviteClientPage() {
             </button>
           ))}
         </div>
+
+        <label htmlFor="invite-note" className={section + " block"}>
+          Примітка
+        </label>
+        <textarea
+          id="invite-note"
+          value={note}
+          maxLength={NOTE_MAX}
+          rows={2}
+          onChange={(e) => setNote(e.target.value)}
+          className="input-field w-full border rounded-lg px-3 py-2 text-sm focus:outline-none resize-none"
+          placeholder="Напр.: ходить через раз"
+        />
+        <p className="text-subtle text-xs mt-1">Бачить лише тренер, клієнт її не бачить.</p>
 
         {error && (
           <p role="alert" className="text-danger text-sm mt-4">

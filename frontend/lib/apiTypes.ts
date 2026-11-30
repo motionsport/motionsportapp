@@ -201,6 +201,7 @@ export interface MemberInviteForm {
   clubCard: { priceItemId: string; validUntil: string | null } | null;
   packages: { priceItemId: string; left: number; validUntil: string }[];
   permanentDiscount: PermanentKind | null;
+  trainerNote: string | null; // becomes the client's «Примітка»: trainer-only, the client never sees it
 }
 // The link's token is shown only here (create, or «QR» on a waiting invite, which replaces the link)
 export interface MemberInviteLink {

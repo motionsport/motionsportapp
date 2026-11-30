@@ -77,6 +77,7 @@ export class MemberInvitesService {
         createdByAdminId: trainerId,
         displayName,
         payload,
+        trainerNote: dto.trainerNote?.trim() || null,
         expiresAt: this.expiresAt(),
       })
       .returning({ id: memberInvites.id, expiresAt: memberInvites.expiresAt });

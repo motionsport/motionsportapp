@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/Badge";
 
 // Shared by the clients list and the client page
 
-const NOTE_MAX = 300;
+// members.trainer_note's limit (backend: the note DTOs); also the invite form's «Примітка»
+export const NOTE_MAX = 300;
 
 // Plural forms for 1, 2-4, 5+
 const TYPE_FORMS: Record<AdminMember["packagesLeft"][number]["trainingType"], [string, string, string]> = {

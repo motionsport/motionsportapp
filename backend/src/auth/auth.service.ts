@@ -85,6 +85,7 @@ export class AuthService {
           trainerId: memberInvites.createdByAdminId,
           displayName: memberInvites.displayName,
           payload: memberInvites.payload,
+          trainerNote: memberInvites.trainerNote,
         });
       if (!invite) throw new BadRequestException(apiError('INVITE_INVALID'));
       const payload = invite.payload as MemberInvitePayload;
@@ -96,6 +97,7 @@ export class AuthService {
           pinHash,
           recoveryHash,
           trainerId: invite.trainerId,
+          trainerNote: invite.trainerNote,
           permanentDiscount: payload.permanentDiscount,
           permanentDiscountSetBy: payload.permanentDiscount ? invite.trainerId : null,
           permanentDiscountSetAt: payload.permanentDiscount ? now.toJSDate() : null,

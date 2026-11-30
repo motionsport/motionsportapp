@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
 import { MemberInvitesService } from './member-invites.service';
-import { grantInvite } from './invite.store';
+import { grantInvite, invitePreview } from './invite.store';
 import { clubCards, memberInvites, packages } from '../database/schema';
 import { KY_ZONE } from '../schedule/training-types';
 
@@ -61,6 +61,19 @@ describe('MemberInvitesService.create', () => {
       ],
       permanentDiscount: null,
     });
+  });
+
+  it("the trainer's note is kept apart from the payload (the client's page is built from it), trimmed", async () => {
+    const { db, inserts } = makeDb([[{ section: 'club_card' }], [P8]]);
+    await service(db).create('t1', dto({ trainerNote: '  коліно після травми ' }));
+    expect(inserts[0].values.trainerNote).toBe('коліно після травми');
+    expect(JSON.stringify(inserts[0].values.payload)).not.toContain('коліно');
+  });
+
+  it('no note or only spaces: null', async () => {
+    const { db, inserts } = makeDb([[{ section: 'club_card' }], [P8]]);
+    await service(db).create('t1', dto({ trainerNote: '   ' }));
+    expect(inserts[0].values.trainerNote).toBeNull();
   });
 
   it('400 when more are left than the package holds, or the item is not a package', async () => {
@@ -144,5 +157,16 @@ describe('grantInvite (inside the sign-up transaction)', () => {
       '2026-11-27',
     );
     expect(inserts[0].values).toMatchObject({ validFrom: null, validUntil: null, activateBy: '2027-02-27' });
+  });
+});
+
+describe("invitePreview (the client's page before the PIN)", () => {
+  it("never carries the trainer's note", async () => {
+    const payload = { clubCard: null, packages: [], permanentDiscount: null };
+    // Even if a read returned it, the preview is built field by field
+    const { db } = makeDb([[{ displayName: 'Оля', payload, trainerNote: 'секрет' }]]);
+    const preview = await invitePreview(db, 'token', NOW.toJSDate());
+    expect(JSON.stringify(preview)).not.toContain('секрет');
+    expect(preview).toEqual({ displayName: 'Оля', clubCard: null, packages: [] });
   });
 });

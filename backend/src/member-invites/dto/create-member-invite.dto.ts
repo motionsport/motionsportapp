@@ -65,4 +65,10 @@ export class CreateMemberInviteDto {
   @IsOptional()
   @IsIn(PERMANENT_KINDS)
   permanentDiscount?: PermanentKind | null;
+
+  // The client's «Примітка», trainer-only (the same limit as on the client page); the client never sees it
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  trainerNote?: string | null;
 }
