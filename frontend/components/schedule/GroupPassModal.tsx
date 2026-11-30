@@ -123,7 +123,7 @@ export function GroupPassModal({
                 </button>
               </>
             ) : !data ? (
-              !error && <p className="text-muted text-sm">Завантаження...</p>
+              !error && <p className="text-muted text-sm text-center">Завантаження...</p>
             ) : (
               <>
                 {canDiscount && discount && (
