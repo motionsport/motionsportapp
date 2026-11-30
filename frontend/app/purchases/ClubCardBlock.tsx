@@ -13,7 +13,8 @@ export function ClubCardBlock({ data }: { data: MyPurchases }) {
           card.label,
           `Абонемент почне діяти, коли прийдете в зал. Встигніть до ${ddmm(card.activateBy)}`,
         ]
-    : lastCard?.state === "burned"
+    : // A day pass burned with a missed training is gone, like a used training: «Немає»
+      lastCard?.state === "burned" && !lastCard.forfeitedOn
       ? ["danger" as const, "Згоріла", lastCard.label, "Не активована вчасно. Купіть нову, щоб займатися в залі"]
       : lastCard?.state === "expired"
         ? ["danger" as const, "Закінчилась", lastCard.label, `Діяла до ${ddmm(lastCard.validUntil)}`]

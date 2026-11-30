@@ -138,6 +138,7 @@ export class AdminPurchasesService {
         validFrom: clubCards.validFrom,
         validUntil: clubCards.validUntil,
         activateBy: clubCards.activateBy,
+        forfeitedOn: clubCards.forfeitedOn,
         purchaseItemId: clubCards.purchaseItemId,
       })
       .from(clubCards)

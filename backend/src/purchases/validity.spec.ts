@@ -41,11 +41,15 @@ describe('Validity — which pass pays for a training on a date', () => {
 });
 
 describe('Validity — states', () => {
-  const card = { activateBy: '2026-11-23', validFrom: null, validUntil: null };
+  const card = { activateBy: '2026-11-23', validFrom: null, validUntil: null, forfeitedOn: null };
 
   it('a card waits for the trainer, then burns', () => {
     expect(cardState(card, '2026-11-23')).toBe('waiting');
     expect(cardState(card, '2026-11-24')).toBe('burned');
+  });
+
+  it('a day pass burned with a missed training is burned at once', () => {
+    expect(cardState({ ...card, forfeitedOn: '2026-11-20' }, '2026-11-20')).toBe('burned');
   });
 
   it('an activated card is active until its last day, then expired', () => {
@@ -119,7 +123,13 @@ describe('packageEnding (an assigned training card)', () => {
 });
 
 describe('cardUsableOn (a gym card on a training day)', () => {
-  const waiting = { purchasedOn: '2026-11-20', activateBy: '2027-02-20', validFrom: null, validUntil: null };
+  const waiting = {
+    purchasedOn: '2026-11-20',
+    activateBy: '2027-02-20',
+    validFrom: null,
+    validUntil: null,
+    forfeitedOn: null,
+  };
   it('a waiting card counts from its purchase day until it burns: the ✓ that day starts it', () => {
     expect(cardUsableOn(waiting, '2026-12-01')).toBe(true);
     expect(cardUsableOn(waiting, '2026-11-19')).toBe(false);
@@ -134,5 +144,8 @@ describe('cardUsableOn (a gym card on a training day)', () => {
     const single = { ...waiting, validFrom: '2026-11-25', validUntil: '2026-11-25' };
     expect(cardUsableOn(single, '2026-11-25')).toBe(true);
     expect(cardUsableOn(single, '2026-11-28')).toBe(false);
+  });
+  it('a day pass burned with a missed training covers nothing', () => {
+    expect(cardUsableOn({ ...waiting, forfeitedOn: '2026-11-25' }, '2026-11-25')).toBe(false);
   });
 });

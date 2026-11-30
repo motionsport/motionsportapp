@@ -260,11 +260,11 @@ describe('Entitlements — spends', () => {
     expect(updates[1]).toEqual({ table: packages, set: { activatedOn: '2026-10-25', validUntil: '2026-11-25' } });
   });
 
-  it('✗ on a single personal / split training uses the waiting «Разове відвідування» that day', async () => {
+  it('✗ on a single personal / split training burns the waiting «Разове відвідування»', async () => {
     const { db, updates } = makeDb([[booking({ presence: 'ABSENT' })], [pack({ total: 1 })], []]);
     await makeService(db).syncSpend(db, 'b1');
     const card = updates.find((u) => u.table === clubCards);
-    expect(card).toMatchObject({ set: { validFrom: '2026-10-25' } });
+    expect(card).toEqual({ table: clubCards, set: { forfeitedOn: '2026-10-25' } });
   });
 
   it('✗ from a package or a group training: the club card keeps waiting', async () => {
@@ -413,13 +413,13 @@ describe('Entitlements — «Не списувати» on the late cancellation 
     expect(await waive([spent, started(), [], [{ id: 'fi' }]])).toEqual([]);
   });
 
-  it('a late cancellation that used the day pass: it waits again', async () => {
+  it('a late cancellation that burned the day pass: it waits again', async () => {
     // the package was started earlier, so only the day pass is looked at
     const updates = await waive([spent, started({ activatedOn: '2026-10-18' }), [{ memberId: 'm1' }], []]);
-    expect(updates).toEqual([{ table: clubCards, set: { validFrom: null, validUntil: null } }]);
+    expect(updates).toEqual([{ table: clubCards, set: { forfeitedOn: null } }]);
   });
 
-  it('something else used the day pass that day: it stays used', async () => {
+  it('another training that day has a mark: it stays burned', async () => {
     const updates = await waive([spent, started({ activatedOn: '2026-10-18' }), [{ memberId: 'm1' }], [{ id: 'b2' }]]);
     expect(updates).toEqual([]);
   });

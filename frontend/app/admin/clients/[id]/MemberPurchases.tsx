@@ -26,7 +26,9 @@ const cardDates = (c: Card): string => {
     case "expired":
       return `Діяла до ${ddmm(c.validUntil)}`;
     case "burned":
-      return `Не активована до ${ddmm(c.activateBy)}`;
+      return c.forfeitedOn
+        ? `Згоріла ${ddmm(c.forfeitedOn)} з пропущеним тренуванням`
+        : `Не активована до ${ddmm(c.activateBy)}`;
   }
 };
 

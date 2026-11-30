@@ -318,6 +318,7 @@ export class FreezesService {
         activateBy: clubCards.activateBy,
         validFrom: clubCards.validFrom,
         validUntil: clubCards.validUntil,
+        forfeitedOn: clubCards.forfeitedOn,
       })
       .from(clubCards)
       .where(eq(clubCards.memberId, memberId))

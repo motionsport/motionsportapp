@@ -129,9 +129,14 @@ export type ClubCard = { id: string; label: string; activateBy: string } & (
   { state: "waiting"; validUntil: null } | { state: "active"; validUntil: string }
 );
 
-export type AdminClubCard = { id: string; label: string; activateBy: string; source: "purchase" | "manual" } & (
-  ({ state: "waiting" | "burned" } & NotActivated) | ({ state: "active" | "expired" } & Activated)
-);
+// forfeitedOn: a «Разове відвідування» burned with a missed single training on that date (state burned)
+export type AdminClubCard = {
+  id: string;
+  label: string;
+  activateBy: string;
+  forfeitedOn: string | null;
+  source: "purchase" | "manual";
+} & (({ state: "waiting" | "burned" } & NotActivated) | ({ state: "active" | "expired" } & Activated));
 
 // The first attendance mark activates a package, so a used one is always activated
 export type TrainingPackage = {
@@ -240,7 +245,7 @@ export interface MyPurchases {
   card: ClubCard | null;
   // Latest card in any state, to say it burned / expired when there is no current one
   lastCard:
-    | ({ label: string; activateBy: string } & (
+    | ({ label: string; activateBy: string; forfeitedOn: string | null } & (
         { state: "waiting" | "burned"; validUntil: null } | { state: "active" | "expired"; validUntil: string }
       ))
     | null;

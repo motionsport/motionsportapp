@@ -28,9 +28,11 @@ export const passUsableOn = (p: PassDates, date: string) =>
 export type CardState = 'waiting' | 'active' | 'expired' | 'burned';
 
 export function cardState(
-  c: { activateBy: string; validFrom: string | null; validUntil: string | null },
+  c: { activateBy: string; validFrom: string | null; validUntil: string | null; forfeitedOn: string | null },
   today: string,
 ): CardState {
+  // Burned with a missed training (useDayPass)
+  if (c.forfeitedOn) return 'burned';
   if (!c.validFrom) return today <= c.activateBy ? 'waiting' : 'burned';
   return today <= c.validUntil! ? 'active' : 'expired';
 }
@@ -38,9 +40,17 @@ export function cardState(
 // A club card lets the member into the gym on that date: active over it, or waiting (bought by then, not burned:
 // the first ✓ on a personal / split training starts it that day). A used «Разове відвідування» covers its day only
 export const cardUsableOn = (
-  c: { purchasedOn: string; activateBy: string; validFrom: string | null; validUntil: string | null },
+  c: {
+    purchasedOn: string;
+    activateBy: string;
+    validFrom: string | null;
+    validUntil: string | null;
+    forfeitedOn: string | null;
+  },
   date: string,
-) => (c.validFrom ? c.validFrom <= date && date <= c.validUntil! : c.purchasedOn <= date && date <= c.activateBy);
+) =>
+  !c.forfeitedOn &&
+  (c.validFrom ? c.validFrom <= date && date <= c.validUntil! : c.purchasedOn <= date && date <= c.activateBy);
 
 export type PassState = 'waiting' | 'active' | 'expired' | 'burned' | 'used';
 

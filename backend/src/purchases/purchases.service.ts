@@ -100,6 +100,7 @@ export class PurchasesService {
         activateBy: clubCards.activateBy,
         validFrom: clubCards.validFrom,
         validUntil: clubCards.validUntil,
+        forfeitedOn: clubCards.forfeitedOn,
       })
       .from(clubCards)
       .where(eq(clubCards.memberId, memberId))
@@ -121,6 +122,7 @@ export class PurchasesService {
             state: cardState(latest, this.clock.now().toISODate()!),
             activateBy: latest.activateBy,
             validUntil: latest.validUntil,
+            forfeitedOn: latest.forfeitedOn,
           }
         : null,
       packages: await this.entitlements.packagesOf(memberId),

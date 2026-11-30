@@ -28,11 +28,20 @@ type Db = DatabaseService['db'];
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Q = Db | Tx;
 
+// A club card waiting on that date: not started, not burned by a missed training, bought by then, not past activate_by
+const waitingOn = (memberId: string, date: string) =>
+  and(
+    eq(clubCards.memberId, memberId),
+    isNull(clubCards.validFrom),
+    isNull(clubCards.forfeitedOn),
+    gte(clubCards.activateBy, date),
+    sql`(${clubCards.createdAt} at time zone 'Europe/Kyiv')::date <= ${date}::date`,
+  );
+
 // A waiting club card (bought in the app, a gift or from the reception; not burned, bought by that day) starts on
 // the day of the member's first ✓ on a personal / split training, so the trainer doesn't press «Активувати з сьогодні».
-// A card already started (by hand too) is left alone; clearing the mark keeps it, like a package's activation.
-// dayPassOnly: only «Разове відвідування» (0 months), used up by a missed single training (useDayPass)
-export async function startWaitingCard(tx: Tx, memberId: string, date: string, dayPassOnly = false) {
+// A card already started (by hand too) is left alone; clearing the mark keeps it, like a package's activation
+export async function startWaitingCard(tx: Tx, memberId: string, date: string) {
   await tx
     .update(clubCards)
     .set({
@@ -40,38 +49,25 @@ export async function startWaitingCard(tx: Tx, memberId: string, date: string, d
       // Matches validity.ts and activateCard
       validUntil: sql`(${date}::date + make_interval(months => ${clubCards.durationMonths}))::date`,
     })
-    .where(
-      and(
-        eq(clubCards.memberId, memberId),
-        isNull(clubCards.validFrom),
-        gte(clubCards.activateBy, date),
-        sql`(${clubCards.createdAt} at time zone 'Europe/Kyiv')::date <= ${date}::date`,
-        dayPassOnly ? eq(clubCards.durationMonths, 0) : undefined,
-      ),
-    );
+    .where(waitingOn(memberId, date));
 }
 
 // A single personal / split training missed (✗, or cancelled under 2 hours: fee FULL) burns, and so does the
-// waiting «Разове відвідування» for it (gift of the special offer too): it is used on the training's date.
-// A month card is not started by a miss. Half refund (2-12 hours): the day pass stays
+// waiting «Разове відвідування» for it (the special offer's gift too): «Згоріла». A month card is not touched by
+// a miss. Half refund (2-12 hours): the day pass stays. «Не списувати» gives it back (restoreDayPass)
 export async function useDayPass(tx: Tx, memberId: string, date: string) {
-  await startWaitingCard(tx, memberId, date, true);
+  await tx
+    .update(clubCards)
+    .set({ forfeitedOn: date })
+    .where(and(waitingOn(memberId, date), eq(clubCards.durationMonths, 0)));
 }
 
-// The cancel warning: would useDayPass take a «Разове відвідування» on that date
+// The cancel warning: would useDayPass burn a «Разове відвідування» on that date
 export async function hasWaitingDayPass(q: Q, memberId: string, date: string) {
   const [card] = await q
     .select({ id: clubCards.id })
     .from(clubCards)
-    .where(
-      and(
-        eq(clubCards.memberId, memberId),
-        eq(clubCards.durationMonths, 0),
-        isNull(clubCards.validFrom),
-        gte(clubCards.activateBy, date),
-        sql`(${clubCards.createdAt} at time zone 'Europe/Kyiv')::date <= ${date}::date`,
-      ),
-    )
+    .where(and(waitingOn(memberId, date), eq(clubCards.durationMonths, 0)))
     .limit(1);
   return !!card;
 }
@@ -97,7 +93,13 @@ export type PackageView = {
   createdAt: string;
 };
 
-export type GymCard = { purchasedOn: string; activateBy: string; validFrom: string | null; validUntil: string | null };
+export type GymCard = {
+  purchasedOn: string;
+  activateBy: string;
+  validFrom: string | null;
+  validUntil: string | null;
+  forfeitedOn: string | null;
+};
 
 export type UsableCard = {
   id: string;
@@ -113,10 +115,9 @@ export const USED = sql<number>`(select count(*)::int from package_spends ps whe
 const cardLabel = (title: string, optionLabel: string | null) => (optionLabel ? `${title} · ${optionLabel}` : title);
 
 // Active card lasting longest, else the waiting one that burns first; burned / expired ignored
-function pickCard<T extends { activateBy: string; validFrom: string | null; validUntil: string | null }>(
-  cards: T[],
-  today: string,
-): (T & { state: 'waiting' | 'active' }) | null {
+function pickCard<
+  T extends { activateBy: string; validFrom: string | null; validUntil: string | null; forfeitedOn: string | null },
+>(cards: T[], today: string): (T & { state: 'waiting' | 'active' }) | null {
   const withState = cards.map((c) => ({ ...c, state: cardState(c, today) }));
   const active = withState
     .filter((c) => c.state === 'active')
@@ -134,6 +135,7 @@ const CARD_COLUMNS = {
   activateBy: clubCards.activateBy,
   validFrom: clubCards.validFrom,
   validUntil: clubCards.validUntil,
+  forfeitedOn: clubCards.forfeitedOn,
 };
 
 const PASS_DATES = {
@@ -244,6 +246,7 @@ export class EntitlementsService {
         activateBy: clubCards.activateBy,
         validFrom: clubCards.validFrom,
         validUntil: clubCards.validUntil,
+        forfeitedOn: clubCards.forfeitedOn,
       })
       .from(clubCards)
       .where(inArray(clubCards.memberId, memberIds));
@@ -484,8 +487,8 @@ export class EntitlementsService {
     await tx.update(packages).set({ activatedOn: null, validUntil: null }).where(eq(packages.id, spent.packageId));
   }
 
-  // «Не списувати» on a late cancellation that used the day pass (useDayPass): it waits again, unless something else
-  // that day used it (a mark on another personal / split training, another late cancellation) or it would burn
+  // «Не списувати» on a late cancellation that burned the day pass (useDayPass): it waits again, unless another
+  // personal / split training that day has a mark or a late cancellation (it may be what burned it)
   private async restoreDayPass(tx: Tx, bookingId: string, date: string) {
     const [b] = await tx
       .select({ memberId: bookings.memberId })
@@ -512,15 +515,8 @@ export class EntitlementsService {
     if (otherUse) return;
     await tx
       .update(clubCards)
-      .set({ validFrom: null, validUntil: null })
-      .where(
-        and(
-          eq(clubCards.memberId, b.memberId),
-          eq(clubCards.durationMonths, 0),
-          eq(clubCards.validFrom, date),
-          gte(clubCards.activateBy, this.today()),
-        ),
-      );
+      .set({ forfeitedOn: null })
+      .where(and(eq(clubCards.memberId, b.memberId), eq(clubCards.forfeitedOn, date)));
   }
 
   // The package bought for this booking, else the oldest usable one with trainings left; null if none.
@@ -578,7 +574,7 @@ export class EntitlementsService {
         // Matches validity.ts: Postgres also clamps to the month's last day
         validUntil: sql`(${today}::date + make_interval(months => ${clubCards.durationMonths}))::date`,
       })
-      .where(and(mine, isNull(clubCards.validFrom), gte(clubCards.activateBy, today)))
+      .where(and(mine, isNull(clubCards.validFrom), isNull(clubCards.forfeitedOn), gte(clubCards.activateBy, today)))
       .returning({ id: clubCards.id });
     if (done) return;
     const [exists] = await db.select({ id: clubCards.id }).from(clubCards).where(mine).limit(1);

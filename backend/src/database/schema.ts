@@ -496,6 +496,9 @@ export const clubCards = pgTable(
     durationMonths: integer('duration_months').notNull().default(0),
     // Code always sets it; the default only backfilled old rows
     activateBy: date('activate_by').notNull().default(ACTIVATE_BY_DEFAULT),
+    // A waiting «Разове відвідування» burned with a missed single personal / split training (✗ or a cancel under
+    // 2 hours) on this date; null = not. «Не списувати» clears it
+    forfeitedOn: date('forfeited_on'),
     addedBy: uuid('added_by').references(() => admins.id),
     // A card added at the reception: what was paid there (price list minus the review discount, if any). The gym's
     // money, counted only in «Весь зал». Null = bought in the app (its money is in purchase_items) or added before
