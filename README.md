@@ -9,7 +9,7 @@ owner sees the whole gym's statistics, sets prices and manages trainers.
 ## Structure
 
 ```
-frontend/   Next.js PWA, its own Vercel project; /api/* is proxied to the backend (BACKEND_URL)
+frontend/   Next.js PWA, its own Vercel project; /api/* is proxied to the backend
 backend/    NestJS API, its own Vercel project (entry backend/api/index.ts)
 ```
 
@@ -21,14 +21,13 @@ The database schema is `backend/src/database/schema.ts`.
   guest, buys a club card and packages, freezes them, sees the trainings the trainer assigned.
 - **Trainer:** weekly group schedule, calendar (group, personal, split), attendance, clients, payment confirmations,
   statistics. Sees only their own trainings and clients.
-- **Owner:** gym statistics, prices, trainers (invites the first one first), refunds, disabling clients. Created with
-  `npm run seed:owner`.
+- **Owner:** gym statistics, prices, trainers, refunds, disabling clients.
 
 ## Local dev
 
 ```bash
 git config core.hooksPath .githooks          # once: pre-commit checks
-cp backend/.env.example backend/.env         # DATABASE_URL and FRONTEND_URL are enough to run
+cp backend/.env.example backend/.env         # fill in as the comments there say
 cp frontend/.env.example frontend/.env.local
 
 cd backend && npm install && npm run start:dev   # http://localhost:3001
@@ -39,13 +38,10 @@ cd frontend && npm install && npm run dev        # http://localhost:3000
 
 ```bash
 cd backend
-npm run db:push        # apply schema.ts
+npm run db:push        # apply schema.ts to the local database
 npm run seed:prices    # the price list
-OWNER_EMAIL=… OWNER_NAME=… OWNER_PASSWORD=… npm run seed:owner
+npm run seed:owner     # the gym owner (what it needs: backend/scripts/seed-owner.ts)
 ```
-
-`PD_DATABASE_URL`, when set, is used instead of `DATABASE_URL`. On Vercel it is the live database; locally only
-`DATABASE_URL` (the dev database) is set. To change the live one: `PD_DATABASE_URL=… npm run db:push`.
 
 ## Tests
 
@@ -56,5 +52,5 @@ cd frontend && npm test    # Vitest
 
 ## Deployment
 
-Two Vercel projects on this repository, deployed from the repository root with `vercel --prod` (a push doesn't
-deploy). Backend env vars are listed in `backend/.env.example`; the frontend needs `BACKEND_URL`.
+Two Vercel projects on this repository, one for `frontend/` and one for `backend/`. Their environment variables are
+listed in the `.env.example` files.
