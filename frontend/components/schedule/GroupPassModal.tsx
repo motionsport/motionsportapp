@@ -1,16 +1,18 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { api, CatalogItem, MyPurchases, PurchaseMethod, TransferDetails as Details } from "@/lib/api";
-import { submitLiqPay } from "@/lib/liqpay";
+import { api, CatalogItem, MyPurchases, TransferDetails as Details } from "@/lib/api";
 import { errorText } from "@/lib/apiErrors";
 import { Modal } from "@/components/ui/Modal";
 import { formatUah, lineName } from "@/lib/prices";
 import { TransferDetails } from "@/components/purchases/TransferDetails";
 import { DiscountToggle } from "@/components/discount/DiscountToggle";
 import { discountPreview, showDiscountToggle } from "@/lib/reviewDiscount";
+import { forgetGroupPassPrices, groupPassPrices, keptGroupPassPrices } from "@/lib/groupPassPrices";
 
-// Booking without a group pass: LiqPay books once paid; cash and transfer book at once, the trainer confirms the money
+// Booking without a group pass: transfer or cash, shown at once with no request (online payment is off; when it is back
+// it gets its own button). The prices load only once one is picked, then are kept. The booking is made at once, the
+// trainer confirms the money. A method switched off on the server answers PAYMENT_METHOD_OFF
 export function GroupPassModal({
   slotId,
   slotTime,
@@ -22,7 +24,8 @@ export function GroupPassModal({
   onDismiss: () => void;
   onBooked: () => void;
 }) {
-  const [data, setData] = useState<MyPurchases | null>(null);
+  // Prices: kept from an earlier window, else loaded when transfer or cash is picked
+  const [data, setData] = useState<MyPurchases | null>(keptGroupPassPrices);
   // pick: the item for cash or a transfer (`manual`)
   const [step, setStep] = useState<"choose" | "pick" | "booked">("choose");
   const [manual, setManual] = useState<"CASH" | "TRANSFER">("CASH");
@@ -30,13 +33,6 @@ export function GroupPassModal({
   const [busy, setBusy] = useState(false);
   const [discountOn, setDiscountOn] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    api
-      .getPurchases()
-      .then(setData)
-      .catch(() => setError("Не вдалося завантажити ціни. Спробуйте ще раз."));
-  }, []);
 
   const passes = data?.catalog.groupPasses ?? [];
   const single = passes.find((p) => p.trainingCount === 1);
@@ -52,24 +48,25 @@ export function GroupPassModal({
   const choose = (method: "CASH" | "TRANSFER") => {
     setManual(method);
     setStep("pick");
+    setError("");
+    if (data) return;
+    groupPassPrices()
+      .then(setData)
+      .catch(() => setError("Не вдалося завантажити ціни. Спробуйте ще раз."));
   };
 
-  const buy = async (item: CatalogItem, method: PurchaseMethod) => {
+  const buy = async (item: CatalogItem, method: "CASH" | "TRANSFER") => {
     setBusy(true);
     setError("");
     try {
-      const { checkout, transfer } = await api.createPurchase([item.id], method, {
-        slotId,
-        applyDiscount: applied && method !== "LIQPAY",
-      });
-      if (method !== "LIQPAY") {
-        setTransfer(transfer ?? null);
-        setStep("booked");
-        setBusy(false);
-        onBooked();
-      } else if (checkout && !("status" in checkout)) {
-        submitLiqPay(checkout);
-      }
+      const { transfer } = await api.createPurchase([item.id], method, { slotId, applyDiscount: applied });
+      // A pending purchase now, maybe a used discount: the next window loads the prices again
+      forgetGroupPassPrices();
+      setData(null);
+      setTransfer(transfer ?? null);
+      setStep("booked");
+      setBusy(false);
+      onBooked();
     } catch (err) {
       setError(errorText(err, "Не вдалося оформити покупку. Спробуйте ще раз."));
       setBusy(false);
@@ -107,87 +104,51 @@ export function GroupPassModal({
           <h2 className="font-geologica font-semibold text-lg text-heading mb-1">Групове тренування {slotTime}</h2>
           <div className="mb-4" />
 
-          {!data && !error && <p className="text-muted text-sm">Завантаження...</p>}
-
-          {data && (
-            <div className="flex flex-col space-y-2">
-              {step === "choose" ? (
-                <>
-                  {data.methods.liqpay && single && (
+          <div className="flex flex-col space-y-2">
+            {step === "choose" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => choose("TRANSFER")}
+                  className="btn-primary w-full py-3 rounded-lg text-sm font-medium transition-colors"
+                >
+                  Оплатити переказом
+                </button>
+                <button
+                  type="button"
+                  onClick={() => choose("CASH")}
+                  className="btn-ghost w-full py-3 rounded-lg border text-sm transition-colors"
+                >
+                  Оплатити готівкою
+                </button>
+              </>
+            ) : !data ? (
+              !error && <p className="text-muted text-sm">Завантаження...</p>
+            ) : (
+              <>
+                {canDiscount && discount && (
+                  <div className="mb-2">
+                    <DiscountToggle code={discount.code} percent={percent} applied={applied} onChange={setDiscountOn} />
+                  </div>
+                )}
+                {manualItems.map((item) => {
+                  const { discountUah, payUah } = discountPreview(asGroup(item), percent);
+                  return (
                     <button
                       type="button"
-                      onClick={() => buy(single, "LIQPAY")}
+                      key={item.id}
+                      onClick={() => buy(item, manual)}
                       disabled={busy}
                       className="btn-primary w-full py-3 rounded-lg text-sm font-medium transition-colors disabled:opacity-60"
                     >
-                      Купити разово · {formatUah(single.amountUah)}
+                      {lineName(item)} · {formatUah(applied ? payUah : item.amountUah)}
+                      {applied && discountUah > 0 && ` (−${formatUah(discountUah)})`}
                     </button>
-                  )}
-                  {data.methods.liqpay && pass && (
-                    <button
-                      type="button"
-                      onClick={() => buy(pass, "LIQPAY")}
-                      disabled={busy}
-                      className="btn-primary w-full py-3 rounded-lg text-sm font-medium transition-colors disabled:opacity-60"
-                    >
-                      Купити пакет · {pass.optionLabel} · {formatUah(pass.amountUah)}
-                    </button>
-                  )}
-                  {data.methods.transfer && (
-                    <button
-                      type="button"
-                      onClick={() => choose("TRANSFER")}
-                      disabled={busy}
-                      className={`${data.methods.liqpay ? "btn-ghost border" : "btn-primary font-medium"} w-full py-3 rounded-lg text-sm transition-colors disabled:opacity-60`}
-                    >
-                      Оплатити переказом
-                    </button>
-                  )}
-                  {data.methods.cash && (
-                    <button
-                      type="button"
-                      onClick={() => choose("CASH")}
-                      disabled={busy}
-                      className="btn-ghost w-full py-3 rounded-lg border text-sm transition-colors disabled:opacity-60"
-                    >
-                      Оплатити готівкою
-                    </button>
-                  )}
-                  {!data.methods.liqpay && !data.methods.transfer && !data.methods.cash && (
-                    <p className="text-body text-sm">Оплата зараз недоступна. Зверніться до тренера в залі.</p>
-                  )}
-                </>
-              ) : (
-                <>
-                  {canDiscount && discount && (
-                    <div className="mb-2">
-                      <DiscountToggle
-                        code={discount.code}
-                        percent={percent}
-                        applied={applied}
-                        onChange={setDiscountOn}
-                      />
-                    </div>
-                  )}
-                  {manualItems.map((item) => {
-                    const { discountUah, payUah } = discountPreview(asGroup(item), percent);
-                    return (
-                      <button
-                        type="button"
-                        key={item.id}
-                        onClick={() => buy(item, manual)}
-                        disabled={busy}
-                        className="btn-primary w-full py-3 rounded-lg text-sm font-medium transition-colors disabled:opacity-60"
-                      >
-                        {lineName(item)} · {formatUah(applied ? payUah : item.amountUah)}
-                        {applied && discountUah > 0 && ` (−${formatUah(discountUah)})`}
-                      </button>
-                    );
-                  })}
-                </>
-              )}
-            </div>
-          )}
+                  );
+                })}
+              </>
+            )}
+          </div>
 
           {error && (
             <p role="alert" className="text-danger text-sm mt-3">

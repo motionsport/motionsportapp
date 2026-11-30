@@ -11,6 +11,7 @@ import { recommendedCard } from "./recommend";
 import { DiscountToggle } from "@/components/discount/DiscountToggle";
 import { discountPreview, showDiscountToggle } from "@/lib/reviewDiscount";
 import { DISCOUNT_NAME, permanentPreview } from "@/lib/permanentDiscount";
+import { forgetGroupPassPrices } from "@/lib/groupPassPrices";
 
 type Step = "service" | "offer" | "club" | "group" | "checkout" | "sent" | "transfer";
 
@@ -147,6 +148,8 @@ export function PurchaseFlow({
         method,
         { applyDiscount: applied && method !== "LIQPAY", specialOffer: offer || undefined },
       );
+      // The group pass window's kept prices are stale now (a pending purchase, maybe a used discount)
+      forgetGroupPassPrices();
       if (method === "CASH") {
         setStep("sent");
         setBusy(false);
