@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { PageLayout } from "@/components/ui/PageLayout";
 import { errorText } from "@/lib/apiErrors";
 import { SavedCodes } from "@/components/auth/SavedCodes";
-import { PrivacyNote } from "@/components/auth/PrivacyNote";
+import { PrivacyConsent } from "@/components/auth/PrivacyConsent";
 
 export default function RegisterPage() {
   const [displayName, setDisplayName] = useState("");
@@ -14,6 +14,7 @@ export default function RegisterPage() {
   const [error, setError] = useState("");
   const [pinError, setPinError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const [result, setResult] = useState<{
     memberCode: string;
     recoveryCode: string;
@@ -116,14 +117,15 @@ export default function RegisterPage() {
           </p>
         )}
 
+        <PrivacyConsent checked={agreed} onChange={setAgreed} />
+
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || !agreed}
           className="btn-primary w-full py-4 rounded-lg font-medium text-sm transition-colors disabled:opacity-60"
         >
           {loading ? "Зачекайте..." : "Зареєструватись"}
         </button>
-        <PrivacyNote />
       </form>
     </PageLayout>
   );

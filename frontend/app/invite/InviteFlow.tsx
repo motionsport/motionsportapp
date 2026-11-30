@@ -5,7 +5,7 @@ import { PageLayout } from "@/components/ui/PageLayout";
 import { WarnNote } from "@/components/ui/WarnNote";
 import { QrCode } from "@/components/ui/QrCode";
 import { SavedCodes } from "@/components/auth/SavedCodes";
-import { PrivacyNote } from "@/components/auth/PrivacyNote";
+import { PrivacyConsent } from "@/components/auth/PrivacyConsent";
 import { InstallSteps } from "@/components/pwa/InstallSteps";
 import { errorText } from "@/lib/apiErrors";
 import { installEnv, type InstallEnv } from "@/lib/installEnv";
@@ -25,6 +25,7 @@ export function InviteFlow({ token }: { token: string }) {
   const [pin2, setPin2] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const [codes, setCodes] = useState<{ memberCode: string; recoveryCode: string } | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -199,14 +200,14 @@ export function InviteFlow({ token }: { token: string }) {
             {error}
           </p>
         )}
+        <PrivacyConsent checked={agreed} onChange={setAgreed} />
         <button
           type="submit"
-          disabled={busy || !preview}
+          disabled={busy || !preview || !agreed}
           className="btn-primary w-full py-4 rounded-lg font-medium text-sm transition-colors disabled:opacity-60"
         >
           {busy ? "Зачекайте..." : "Далі"}
         </button>
-        <PrivacyNote />
       </form>
     </PageLayout>
   );
