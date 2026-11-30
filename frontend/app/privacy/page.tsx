@@ -11,7 +11,7 @@ const SECTION = "font-geologica font-semibold text-heading uppercase mb-2 mt-6";
 export default function PrivacyPage() {
   return (
     <PageLayout variant="top">
-      <h1 className="font-geologica font-semibold text-title sm:text-display text-heading uppercase mb-6">
+      <h1 className="font-geologica font-semibold text-2xl sm:text-display text-heading uppercase mb-6">
         Політика конфіденційності
       </h1>
       <div className="text-body text-base space-y-3">
