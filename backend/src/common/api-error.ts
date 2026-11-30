@@ -17,6 +17,7 @@ export const API_ERRORS = {
   MEMBERSHIP_FROZEN: 'Membership frozen',
   BOOKING_CHANGED: 'Booking has changed, refresh and try again',
   NO_ACTIVE_BOOKING: 'No active booking found',
+  ALREADY_MARKED: 'The trainer has already marked this training',
   // Purchases and freezes
   UNPAID_PURCHASE: 'You have an unpaid purchase',
   PURCHASE_PENDING: 'Purchase pending',

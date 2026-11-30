@@ -258,6 +258,13 @@ describe('BookingService — cancel', () => {
     await expect(service.cancel('member-1', 'slot-p', 'reason')).rejects.toThrow('already started');
   });
 
+  it('refuses to cancel a booking the trainer has already marked, and changes nothing', async () => {
+    const { db } = makeDb([[{ ...booking, ...assignedSlot, localDate: TODAY, marked: 'PRESENT' }]]);
+    const service = makeService(db, kyivAt(15));
+    await expect(service.cancel('member-1', 'slot-p', 'reason')).rejects.toThrow('already marked');
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
   it('a group booking can be cancelled until its training starts, not after', async () => {
     const groupSlot = { bookedCount: 3, capacity: 8, slotTime: '20:00', trainingType: 'group' };
     const late = makeDb([[{ ...booking, slotId: 'slot-1', ...groupSlot, localDate: TODAY }]]);

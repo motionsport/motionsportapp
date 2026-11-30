@@ -2,6 +2,7 @@ import { Injectable, Logger, ConflictException, NotFoundException, BadRequestExc
 import { eq, and, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import {
+  attendance,
   bookingGuests,
   bookings,
   cancelRefunds,
@@ -130,6 +131,8 @@ export class BookingService {
     const booking = await this.bookingOnSlot(memberId, slotId);
     // After the start a booked no-show loses the training
     this.validateBeforeStart(booking.localDate, booking.slotTime);
+    // The trainer already said the member came (or didn't): the trainer takes the mark off first
+    if (booking.marked) throw new ConflictException(apiError('ALREADY_MARKED'));
 
     const { wasFull, refundUah, groupLeft } = await this.database.db.transaction(async (tx) => {
       const now = this.clock.now().toJSDate();
@@ -438,10 +441,13 @@ export class BookingService {
         trainingType: trainingSlots.trainingType,
         trainerId: trainingSlots.trainerId,
         localDate: trainingDays.localDate,
+        // ✓ or ✗ already set by the trainer; null = not marked
+        marked: attendance.status,
       })
       .from(bookings)
       .innerJoin(trainingSlots, eq(trainingSlots.id, bookings.slotId))
       .innerJoin(trainingDays, eq(trainingDays.id, trainingSlots.trainingDayId))
+      .leftJoin(attendance, eq(attendance.bookingId, bookings.id))
       .where(and(eq(bookings.memberId, memberId), eq(bookings.slotId, slotId), eq(bookings.status, 'ACTIVE')))
       .limit(1);
     if (!row) throw new NotFoundException(apiError('NO_ACTIVE_BOOKING'));
