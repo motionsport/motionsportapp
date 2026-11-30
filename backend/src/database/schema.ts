@@ -47,7 +47,11 @@ export const members = pgTable(
     // «Вимкнути» by the owner (disabled_at above): who did it; cleared on «Увімкнути»
     disabledByOwnerId: uuid('disabled_by_owner_id').references((): AnyPgColumn => owners.id),
   },
-  () => [oneOf('members_permanent_discount_check', 'permanent_discount', ['ZSU', 'STUDENT', 'PENSIONER', 'FAMILY'])],
+  (table) => [
+    oneOf('members_permanent_discount_check', 'permanent_discount', ['ZSU', 'STUDENT', 'PENSIONER', 'FAMILY']),
+    // «Клієнти»: own + unassigned (visibleTo)
+    index('members_trainer_id_idx').on(table.trainerId),
+  ],
 );
 
 export const admins = pgTable('admins', {
@@ -143,6 +147,9 @@ export const trainingSlots = pgTable(
     // Safety net for the seat counter
     check('training_slots_booked_count_check', sql`booked_count >= 0 AND booked_count <= capacity AND capacity > 0`),
     check('training_slots_cancelled_at_check', sql`status = 'CANCELLED' OR cancelled_at IS NULL`),
+    // The unique index above covers only ACTIVE slots: a day's slots with cancelled ones (shownSlots), a trainer's
+    index('training_slots_training_day_id_idx').on(table.trainingDayId),
+    index('training_slots_trainer_id_idx').on(table.trainerId),
   ],
 );
 
@@ -239,34 +246,44 @@ export const bookingGuests = pgTable(
     oneOf('booking_guests_status_check', 'status', ['ACTIVE', 'CANCELLED']),
     oneOf('booking_guests_attendance_check', 'attendance', ['PRESENT', 'ABSENT']),
     check('booking_guests_name_check', sql`char_length(name) between 1 and 40`),
+    // The unique index above covers only ACTIVE guests
+    index('booking_guests_booking_id_idx').on(table.bookingId),
   ],
 );
 
-export const pushSubscriptions = pgTable('push_subscriptions', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  memberId: uuid('member_id')
-    .notNull()
-    .references(() => members.id),
-  endpoint: text('endpoint').notNull().unique(),
-  p256dh: text('p256dh').notNull(),
-  auth: text('auth').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  disabledAt: timestamp('disabled_at', { withTimezone: true }),
-});
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    memberId: uuid('member_id')
+      .notNull()
+      .references(() => members.id),
+    endpoint: text('endpoint').notNull().unique(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    disabledAt: timestamp('disabled_at', { withTimezone: true }),
+  },
+  (table) => [index('push_subscriptions_member_id_idx').on(table.memberId)],
+);
 
 // Separate from members' subscriptions, so member-wide pushes never reach a trainer
-export const adminPushSubscriptions = pgTable('admin_push_subscriptions', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  adminId: uuid('admin_id')
-    .notNull()
-    .references(() => admins.id),
-  // Pinned to the existing DB name, else db:push offers to truncate
-  endpoint: text('endpoint').notNull().unique('admin_push_subscriptions_endpoint_key'),
-  p256dh: text('p256dh').notNull(),
-  auth: text('auth').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  disabledAt: timestamp('disabled_at', { withTimezone: true }),
-});
+export const adminPushSubscriptions = pgTable(
+  'admin_push_subscriptions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    adminId: uuid('admin_id')
+      .notNull()
+      .references(() => admins.id),
+    // Pinned to the existing DB name, else db:push offers to truncate
+    endpoint: text('endpoint').notNull().unique('admin_push_subscriptions_endpoint_key'),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    disabledAt: timestamp('disabled_at', { withTimezone: true }),
+  },
+  (table) => [index('admin_push_subscriptions_admin_id_idx').on(table.adminId)],
+);
 
 export const vacancyAlerts = pgTable(
   'vacancy_alerts',
@@ -281,7 +298,11 @@ export const vacancyAlerts = pgTable(
     active: boolean('active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [uniqueIndex('vacancy_alerts_member_slot_idx').on(table.memberId, table.slotId)],
+  (table) => [
+    uniqueIndex('vacancy_alerts_member_slot_idx').on(table.memberId, table.slotId),
+    // «З'явилось місце»: who waits for this slot (the unique index above starts with member_id)
+    index('vacancy_alerts_slot_id_idx').on(table.slotId),
+  ],
 );
 
 export const notificationEvents = pgTable(
@@ -350,7 +371,10 @@ export const aiGenerations = pgTable(
     fallbackReason: text('fallback_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  () => [oneOf('ai_generations_status_check', 'status', ['success', 'fallback'])],
+  (table) => [
+    oneOf('ai_generations_status_check', 'status', ['success', 'fallback']),
+    index('ai_generations_announcement_id_idx').on(table.announcementId),
+  ],
 );
 
 export const payments = pgTable(
@@ -422,7 +446,10 @@ export const priceChanges = pgTable(
     changedByOwnerId: uuid('changed_by_owner_id').references(() => owners.id),
     changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  () => [check('price_changes_author_check', sql`(changed_by IS NULL) <> (changed_by_owner_id IS NULL)`)],
+  (table) => [
+    check('price_changes_author_check', sql`(changed_by IS NULL) <> (changed_by_owner_id IS NULL)`),
+    index('price_changes_price_item_id_idx').on(table.priceItemId),
+  ],
 );
 
 // A group pass alone, or a club card and / or a trainer service. Paid by LiqPay or in cash (trainer confirms)
@@ -447,6 +474,9 @@ export const purchases = pgTable(
   },
   (table) => [
     index('purchases_member_id_idx').on(table.memberId),
+    // «Підтвердьте оплату» (PENDING of own and unassigned clients), stats by payee
+    index('purchases_status_idx').on(table.status),
+    index('purchases_trainer_id_idx').on(table.trainerId),
     oneOf('purchases_method_check', 'method', ['LIQPAY', 'CASH', 'TRANSFER']),
     oneOf('purchases_status_check', 'status', ['PENDING', 'PAID', 'REJECTED', 'FAILED', 'EXPIRED', 'CANCELLED']),
     check('purchases_total_check', sql`total_uah > 0`),
@@ -476,7 +506,10 @@ export const purchaseItems = pgTable(
     // (amount 0, purchases/special-offer.ts); it starts with that training's first mark
     gift: boolean('gift').notNull().default(false),
   },
-  () => [oneOf('purchase_items_permanent_discount_kind_check', 'permanent_discount_kind', DISCOUNT_KINDS)],
+  (table) => [
+    oneOf('purchase_items_permanent_discount_kind_check', 'permanent_discount_kind', DISCOUNT_KINDS),
+    index('purchase_items_purchase_id_idx').on(table.purchaseId),
+  ],
 );
 
 const ACTIVATE_BY_DEFAULT = sql`(CURRENT_DATE + INTERVAL '3 months')::date`;
@@ -516,6 +549,7 @@ export const clubCards = pgTable(
   },
   (table) => [
     index('club_cards_member_id_idx').on(table.memberId),
+    index('club_cards_purchase_item_id_idx').on(table.purchaseItemId),
     oneOf('club_cards_permanent_discount_kind_check', 'permanent_discount_kind', DISCOUNT_KINDS),
     oneOf('club_cards_started_via_check', 'started_via', ['BUTTON', 'PRESENT_MARK', 'RECEPTION', 'INVITE']),
     check('club_cards_paid_uah_check', sql`paid_uah is null or paid_uah >= 0`),
@@ -539,7 +573,10 @@ export const birthdayDiscounts = pgTable(
     purchaseId: uuid('purchase_id').references(() => purchases.id),
     clubCardId: uuid('club_card_id').references(() => clubCards.id),
   },
-  (table) => [index('birthday_discounts_member_id_idx').on(table.memberId)],
+  (table) => [
+    index('birthday_discounts_member_id_idx').on(table.memberId),
+    index('birthday_discounts_purchase_id_idx').on(table.purchaseId),
+  ],
 );
 
 // «Запросити нового клієнта»: a trainer brings over a client who already paid (club card, packages) before the app.
@@ -621,6 +658,7 @@ export const packages = pgTable(
   },
   (table) => [
     index('packages_member_id_idx').on(table.memberId),
+    index('packages_purchase_item_id_idx').on(table.purchaseItemId),
     oneOf('packages_training_type_check', 'training_type', PASS_TYPES),
     check('packages_total_check', sql`total > 0`),
   ],
@@ -740,9 +778,10 @@ export const freezeItems = pgTable(
     packageId: uuid('package_id').references(() => packages.id),
     field: text('field').notNull(),
   },
-  () => [
+  (table) => [
     oneOf('freeze_items_field_check', 'field', ['valid_until', 'activate_by']),
     check('freeze_items_target_check', sql`(club_card_id is null) <> (package_id is null)`),
+    index('freeze_items_freeze_id_idx').on(table.freezeId),
   ],
 );
 
@@ -792,6 +831,8 @@ export const cancelRefunds = pgTable(
     oneOf('cancel_refunds_done_via_check', 'done_via', ['LIQPAY', 'CASH', 'TRANSFER', 'MANUAL']),
     check('cancel_refunds_amount_check', sql`amount_uah > 0`),
     index('cancel_refunds_trainer_id_idx').on(table.trainerId),
+    // The owner's «Повернення»: every DUE one
+    index('cancel_refunds_status_idx').on(table.status),
   ],
 );
 
