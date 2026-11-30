@@ -89,6 +89,7 @@ export async function grantInvite(
         durationMonths: item.durationMonths ?? 0,
         activateBy: activateByFor(today),
         addedBy: trainerId,
+        startedVia: until ? 'INVITE' : null,
         paidUah: null,
       });
     }

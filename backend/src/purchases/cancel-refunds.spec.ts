@@ -37,8 +37,19 @@ const ROW = {
   expectedRefundedUah: null as number | null,
 };
 
+// The «Книга грошей» rows written (the owner's «Віддано» runs in a transaction)
+const moneyRows: unknown[] = [];
 function makeService() {
-  return new CancelRefundsService({ db: {} } as any, { now: () => NOW });
+  const db: any = {
+    insert: jest.fn(() => ({
+      values: jest.fn((v: unknown) => {
+        moneyRows.push(v);
+        return Promise.resolve();
+      }),
+    })),
+  };
+  db.transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db));
+  return new CancelRefundsService({ db } as any, { now: () => NOW });
 }
 
 // Every move wins unless a test says otherwise; returns the moves made, as [from, set]
@@ -48,6 +59,7 @@ function moves() {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  moneyRows.length = 0;
   process.env.LIQPAY_PUBLIC_KEY = 'pub';
   process.env.LIQPAY_PRIVATE_KEY = 'priv';
   mockLoad.mockResolvedValue({ ...ROW });
@@ -149,7 +161,7 @@ describe('CancelRefundsService.refund', () => {
   it('another trainer gets 404', async () => {
     mockLoad.mockResolvedValue(null);
     await expect(makeService().refund('t2', 'r1')).rejects.toBeInstanceOf(NotFoundException);
-    expect(mockLoad).toHaveBeenCalledWith({}, 'r1', 't2');
+    expect(mockLoad).toHaveBeenCalledWith(expect.anything(), 'r1', 't2');
   });
 
   it('a waived refund gets 404', async () => {
@@ -185,7 +197,7 @@ describe('CancelRefundsService — a row that never reached LiqPay', () => {
     await expect(makeService().check('t1', 'r1')).resolves.toEqual({ status: 'DUE' });
     expect(mockStatus).not.toHaveBeenCalled();
     expect(mockMove).toHaveBeenCalledWith(
-      {},
+      expect.anything(),
       'r1',
       'SENDING',
       { status: 'DUE', lastError: null },
@@ -265,6 +277,10 @@ describe('CancelRefundsService.ownerGive («Віддано», the owner only, al
     expect(moves()).toEqual([
       ['DUE', expect.objectContaining({ status: 'DONE', doneVia: 'CASH', doneByOwnerId: 'o1' })],
     ]);
+    // «Книга грошей»: the owner → the member
+    expect(moneyRows).toEqual([
+      expect.objectContaining({ kind: 'REFUND_GIVEN', amountUah: ROW.amountUah, ownerId: 'o1', cancelRefundId: 'r1' }),
+    ]);
   });
 
   it('already given → 409', async () => {
@@ -280,6 +296,7 @@ describe('CancelRefundsService.ownerGive («Віддано», the owner only, al
   it('lost the compare-and-set → 409, nothing given twice', async () => {
     mockMove.mockResolvedValue(false);
     await expect(makeService().ownerGive('o1', 'r1')).rejects.toBeInstanceOf(ConflictException);
+    expect(moneyRows).toEqual([]);
   });
 });
 

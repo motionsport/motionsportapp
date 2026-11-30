@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { ClockService } from '../clock/clock.service';
+import { recordMoney } from '../money/money-book';
 import { apiError, type ApiErrorCode } from '../common/api-error';
 import { liqpayRefund, liqpayStatus } from '../payment/liqpay.helper';
 import { precheckError, refundedSoFar, refundOutcome } from './cancel-refund-rules';
@@ -50,13 +51,25 @@ export class CancelRefundsService {
     const row = await loadRefund(this.database.db, id);
     if (!row || row.status === 'CANCELLED') throw new NotFoundException('Refund not found');
     if (row.status !== 'DUE') throw new ConflictException(apiError('MONEY_RETURNED'));
-    const done = await moveRefund(this.database.db, id, 'DUE', {
-      status: 'DONE',
-      doneVia: 'CASH',
-      doneAt: this.clock.now().toJSDate(),
-      doneByOwnerId: ownerId,
+    await this.database.db.transaction(async (tx) => {
+      const done = await moveRefund(tx, id, 'DUE', {
+        status: 'DONE',
+        doneVia: 'CASH',
+        doneAt: this.clock.now().toJSDate(),
+        doneByOwnerId: ownerId,
+      });
+      if (!done) throw new ConflictException(apiError('MONEY_RETURNED'));
+      // «Книга грошей»: the owner handed the cash to the member
+      await recordMoney(tx, {
+        kind: 'REFUND_GIVEN',
+        amountUah: row.amountUah,
+        memberId: row.memberId,
+        ownerId,
+        purchaseId: row.purchaseId,
+        cancelRefundId: id,
+        details: { bookingId: row.bookingId, trainerId: row.trainerId },
+      });
     });
-    if (!done) throw new ConflictException(apiError('MONEY_RETURNED'));
     return { ok: true };
   }
 

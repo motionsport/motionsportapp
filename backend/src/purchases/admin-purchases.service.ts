@@ -10,6 +10,7 @@ import {
   clubCards,
   members,
   packageSpends,
+  purchaseItems,
   purchases,
   trainingSlots,
 } from '../database/schema';
@@ -25,6 +26,7 @@ import { apiError } from '../common/api-error';
 import { REVIEW_DISCOUNT_PERCENT } from '../review-discounts/rules';
 import { loadDiscount, useDiscountAtReception } from '../review-discounts/discount.store';
 import { MANUAL_METHODS, transferCode } from '../payment/payment-methods';
+import { recordMoney } from '../money/money-book';
 import { PERMANENT_DISCOUNT_PERCENT } from '../permanent-discounts/rules';
 import {
   discountKindNow,
@@ -71,8 +73,32 @@ export class AdminPurchasesService {
 
   async confirmCash(trainerId: string, purchaseId: string) {
     await this.database.db.transaction(async (tx) => {
-      await this.decideCash(tx, trainerId, purchaseId, 'PAID');
+      const paid = await this.decideCash(tx, trainerId, purchaseId, 'PAID');
       await this.entitlements.activate(tx, purchaseId);
+      // «Книга грошей»: cash into this trainer's hands, or a transfer on the gym's account this trainer saw
+      const transfer = paid.method === 'TRANSFER';
+      await recordMoney(tx, {
+        kind: transfer ? 'TRANSFER_RECEIVED' : 'CASH_RECEIVED',
+        amountUah: paid.totalUah,
+        memberId: paid.memberId,
+        adminId: trainerId,
+        purchaseId,
+        details: {
+          lines: await tx
+            .select({
+              title: purchaseItems.title,
+              optionLabel: purchaseItems.optionLabel,
+              amountUah: purchaseItems.amountUah,
+              discountUah: purchaseItems.discountUah,
+              permanentDiscountUah: purchaseItems.permanentDiscountUah,
+              permanentDiscountKind: purchaseItems.permanentDiscountKind,
+              gift: purchaseItems.gift,
+            })
+            .from(purchaseItems)
+            .where(eq(purchaseItems.purchaseId, purchaseId)),
+          ...(transfer ? { code: transferCode(purchaseId) } : {}),
+        },
+      });
     });
     return { ok: true };
   }
@@ -123,7 +149,13 @@ export class AdminPurchasesService {
       .update(purchases)
       .set({ status, decidedBy: trainerId, decidedAt: this.clock.now().toJSDate() })
       .where(and(mine, eq(purchases.status, 'PENDING')))
-      .returning({ id: purchases.id, bookingId: purchases.bookingId });
+      .returning({
+        id: purchases.id,
+        bookingId: purchases.bookingId,
+        memberId: purchases.memberId,
+        method: purchases.method,
+        totalUah: purchases.totalUah,
+      });
     if (decided) return decided;
     const [exists] = await tx.select({ status: purchases.status }).from(purchases).where(mine).limit(1);
     if (!exists) throw new NotFoundException('Purchase not found');
@@ -200,6 +232,21 @@ export class AdminPurchasesService {
         permanentKind,
       });
       if (card.permanentDiscountKind === 'BIRTHDAY') await useBirthdayAtReception(tx, memberId, card.id, today);
+      // «Книга грошей»: paid at the reception, the gym's money; this trainer added the card
+      await recordMoney(tx, {
+        kind: 'RECEPTION_CARD',
+        amountUah: card.paidUah,
+        memberId,
+        adminId: trainerId,
+        clubCardId: card.id,
+        details: {
+          label: card.label,
+          priceUah: card.priceUah,
+          discountUah: card.discountUah,
+          permanentDiscountUah: card.permanentDiscountUah,
+          permanentDiscountKind: card.permanentDiscountKind,
+        },
+      });
       if (applyDiscount) {
         // A refusal throws and rolls the card back
         const now = this.clock.now();
@@ -223,7 +270,7 @@ export class AdminPurchasesService {
       // Serialises with freeze approval: started first (then pushed by the freeze) or refused as frozen
       await lockMember(tx, memberId);
       await this.rejectFrozen(tx, memberId);
-      await this.entitlements.activateCard(tx, memberId, cardId);
+      await this.entitlements.activateCard(tx, memberId, cardId, trainerId);
     });
     return { ok: true };
   }

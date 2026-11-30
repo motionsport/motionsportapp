@@ -76,6 +76,7 @@ export async function startWaitingCard(tx: Tx, memberId: string, date: string) {
       validFrom: date,
       // Matches validity.ts and activateCard
       validUntil: sql`(${date}::date + make_interval(months => ${clubCards.durationMonths}))::date`,
+      startedVia: 'PRESENT_MARK',
     })
     .where(and(eq(clubCards.id, next.id), isNull(clubCards.validFrom)));
 }
@@ -618,7 +619,7 @@ export class EntitlementsService {
 
   // «Активувати з сьогодні»: only the card next in the queue, none while another is running (nextCardOn).
   // Compare-and-set: burned or active cards are left alone
-  async activateCard(db: Q, memberId: string, cardId: string) {
+  async activateCard(db: Q, memberId: string, cardId: string, trainerId: string) {
     const today = this.today();
     const mine = and(eq(clubCards.id, cardId), eq(clubCards.memberId, memberId));
     const next = await nextCardOn(db, memberId, today);
@@ -630,6 +631,8 @@ export class EntitlementsService {
               validFrom: today,
               // Matches validity.ts: Postgres also clamps to the month's last day
               validUntil: sql`(${today}::date + make_interval(months => ${clubCards.durationMonths}))::date`,
+              startedVia: 'BUTTON',
+              startedBy: trainerId,
             })
             .where(and(mine, isNull(clubCards.validFrom)))
             .returning({ id: clubCards.id })
@@ -684,11 +687,21 @@ export class EntitlementsService {
         durationMonths: months,
         activateBy: activateByFor(today),
         addedBy: trainerId,
+        startedVia: activateNow ? 'RECEPTION' : null,
+        startedBy: activateNow ? trainerId : null,
         paidUah: item.amountUah - discountUah - permanentDiscountUah,
         permanentDiscountUah: permanentDiscountKind ? permanentDiscountUah : null,
         permanentDiscountKind,
       })
       .returning({ id: clubCards.id });
-    return { id: card.id, discountUah, permanentDiscountKind };
+    return {
+      id: card.id,
+      label: cardLabel(item.title, item.optionLabel),
+      priceUah: item.amountUah,
+      paidUah: item.amountUah - discountUah - permanentDiscountUah,
+      discountUah,
+      permanentDiscountUah,
+      permanentDiscountKind,
+    };
   }
 }

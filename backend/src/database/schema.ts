@@ -507,11 +507,17 @@ export const clubCards = pgTable(
     // A reception card's «Постійна знижка» / «Знижка іменинника» (already off paid_uah); null = none
     permanentDiscountUah: integer('permanent_discount_uah'),
     permanentDiscountKind: text('permanent_discount_kind'),
+    // How it started (for the developer, no screen; since 2026-11-30, null before and while waiting): BUTTON =
+    // «Активувати з сьогодні», PRESENT_MARK = the first ✓ on a personal / split training, RECEPTION = added running
+    // from the reception, INVITE = brought over running by an invite. started_by = the trainer, when one pressed it
+    startedVia: text('started_via'),
+    startedBy: uuid('started_by').references(() => admins.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index('club_cards_member_id_idx').on(table.memberId),
     oneOf('club_cards_permanent_discount_kind_check', 'permanent_discount_kind', DISCOUNT_KINDS),
+    oneOf('club_cards_started_via_check', 'started_via', ['BUTTON', 'PRESENT_MARK', 'RECEPTION', 'INVITE']),
     check('club_cards_paid_uah_check', sql`paid_uah is null or paid_uah >= 0`),
   ],
 );
@@ -786,5 +792,37 @@ export const cancelRefunds = pgTable(
     oneOf('cancel_refunds_done_via_check', 'done_via', ['LIQPAY', 'CASH', 'TRANSFER', 'MANUAL']),
     check('cancel_refunds_amount_check', sql`amount_uah > 0`),
     index('cancel_refunds_trainer_id_idx').on(table.trainerId),
+  ],
+);
+
+// «Книга грошей» (added 2026-11-30): every movement of money, who paid whom, how much, for what. Append-only, for
+// the developer (no screen). Written in the same transaction as the action (money/money-book.ts). LiqPay isn't
+// written while it is off; payments before 2026-11-30 weren't copied in. Who pays whom, by kind:
+// CASH_RECEIVED = the member → the trainer who pressed «Отримано» (admin_id); TRANSFER_RECEIVED = the member → the
+// gym's account, admin_id confirmed it; RECEPTION_CARD = the member → the reception (the gym's money), admin_id added
+// the card; REFUND_GIVEN = the owner (owner_id) → the member, a half refund after a late cancellation
+export const moneyEvents = pgTable(
+  'money_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+    kind: text('kind').notNull(),
+    amountUah: integer('amount_uah').notNull(),
+    memberId: uuid('member_id')
+      .notNull()
+      .references(() => members.id),
+    adminId: uuid('admin_id').references(() => admins.id),
+    ownerId: uuid('owner_id').references(() => owners.id),
+    purchaseId: uuid('purchase_id').references(() => purchases.id),
+    clubCardId: uuid('club_card_id').references(() => clubCards.id),
+    cancelRefundId: uuid('cancel_refund_id').references(() => cancelRefunds.id),
+    // What it was for: the lines bought with their discounts, the transfer code, the training refunded
+    details: jsonb('details').notNull(),
+  },
+  (table) => [
+    index('money_events_member_id_idx').on(table.memberId),
+    index('money_events_at_idx').on(table.at),
+    oneOf('money_events_kind_check', 'kind', ['CASH_RECEIVED', 'TRANSFER_RECEIVED', 'RECEPTION_CARD', 'REFUND_GIVEN']),
+    check('money_events_amount_uah_check', sql`amount_uah >= 0`),
   ],
 );

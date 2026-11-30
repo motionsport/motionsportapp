@@ -473,7 +473,7 @@ describe('Entitlements — club card activation', () => {
   // Reads: no card running today, the next one in the queue
   it('the trainer activates the card next in the queue from today for its months', async () => {
     const { db, updates } = makeDb([[], [{ id: 'c1', durationMonths: 1 }], [{ id: 'c1' }]]);
-    await makeService(db).activateCard(db, 'm1', 'c1');
+    await makeService(db).activateCard(db, 'm1', 'c1', 't1');
     expect(updates).toHaveLength(1);
     expect(updates[0].table).toBe(clubCards);
     expect(updates[0].set).toMatchObject({ validFrom: '2026-10-23' });
@@ -486,14 +486,14 @@ describe('Entitlements — club card activation', () => {
       [[{ id: 'running' }], [{ id: 'c1' }]],
     ]) {
       const { db, updates } = makeDb(queue);
-      await expect(makeService(db).activateCard(db, 'm1', 'c1')).rejects.toThrow(ConflictException);
+      await expect(makeService(db).activateCard(db, 'm1', 'c1', 't1')).rejects.toThrow(ConflictException);
       expect(updates).toEqual([]);
     }
   });
 
   it("404 for a card that isn't the member's", async () => {
     const { db } = makeDb([[], [], []]);
-    await expect(makeService(db).activateCard(db, 'm1', 'c1')).rejects.toThrow(NotFoundException);
+    await expect(makeService(db).activateCard(db, 'm1', 'c1', 't1')).rejects.toThrow(NotFoundException);
   });
 });
 
@@ -563,7 +563,15 @@ describe('Entitlements — manual club card', () => {
       activateNow: false,
       applyDiscount: false,
     });
-    expect(added).toEqual({ id: 'card-1', discountUah: 0, permanentDiscountKind: null });
+    expect(added).toEqual({
+      id: 'card-1',
+      label: 'Денний · 1 місяць',
+      priceUah: 1400,
+      paidUah: 1400,
+      discountUah: 0,
+      permanentDiscountUah: 0,
+      permanentDiscountKind: null,
+    });
     expect(inserts[0]).toEqual({
       table: clubCards,
       values: {
@@ -575,6 +583,8 @@ describe('Entitlements — manual club card', () => {
         durationMonths: 1,
         activateBy: '2027-01-23',
         addedBy: 't1',
+        startedVia: null,
+        startedBy: null,
         paidUah: 1400,
         permanentDiscountUah: null,
         permanentDiscountKind: null,
@@ -591,7 +601,7 @@ describe('Entitlements — manual club card', () => {
       activateNow: false,
       applyDiscount: true,
     });
-    expect(added).toEqual({ id: 'card-1', discountUah: 63, permanentDiscountKind: null });
+    expect(added).toMatchObject({ id: 'card-1', paidUah: 1187, discountUah: 63, permanentDiscountKind: null });
     expect(inserts[0].values).toMatchObject({ paidUah: 1187 });
   });
 
@@ -605,7 +615,7 @@ describe('Entitlements — manual club card', () => {
       applyDiscount: true,
       permanentKind: 'ZSU',
     });
-    expect(added).toEqual({ id: 'card-1', discountUah: 70, permanentDiscountKind: 'ZSU' });
+    expect(added).toMatchObject({ id: 'card-1', paidUah: 1190, discountUah: 70, permanentDiscountKind: 'ZSU' });
     expect(inserts[0].values).toMatchObject({ paidUah: 1190, permanentDiscountUah: 140, permanentDiscountKind: 'ZSU' });
   });
 

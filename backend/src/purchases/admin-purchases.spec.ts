@@ -45,9 +45,13 @@ beforeEach(() => {
 const NOW = DateTime.fromISO('2026-10-23T12:00:00', { zone: KY_ZONE });
 
 // Drizzle chain mock: reads take the next result; `updateResult` returning [] loses the compare-and-set
-function makeDb(results: unknown[][], updateResult: () => unknown[] = () => [{ id: 'purchase-1' }]) {
+const DECIDED = { id: 'purchase-1', memberId: 'm1', method: 'CASH', totalUah: 1400 };
+
+function makeDb(results: unknown[][], updateResult: () => unknown[] = () => [DECIDED]) {
   const queue = [...results];
   const sets: Record<string, unknown>[] = [];
+  // «Книга грошей» rows
+  const money: Record<string, unknown>[] = [];
   function link(result?: () => unknown): any {
     const chain: any = {
       then: (resolve: (v: unknown) => void, reject: (e: unknown) => void) =>
@@ -62,15 +66,32 @@ function makeDb(results: unknown[][], updateResult: () => unknown[] = () => [{ i
     });
     return chain;
   }
-  const db: any = { select: jest.fn(() => link()), update: jest.fn(() => link(updateResult)) };
+  const db: any = {
+    select: jest.fn(() => link()),
+    update: jest.fn(() => link(updateResult)),
+    insert: jest.fn(() => ({
+      values: jest.fn((v: Record<string, unknown>) => {
+        money.push(v);
+        return Promise.resolve();
+      }),
+    })),
+  };
   db.transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(db));
-  return { db, sets };
+  return { db, sets, money };
 }
 
 function makeService(db: any) {
   const entitlements = {
     activate: jest.fn().mockResolvedValue(undefined),
-    addManualCard: jest.fn().mockResolvedValue({ id: 'card-new', discountUah: 0 }),
+    addManualCard: jest.fn().mockResolvedValue({
+      id: 'card-new',
+      label: 'Денний · 1 місяць',
+      priceUah: 1400,
+      paidUah: 1400,
+      discountUah: 0,
+      permanentDiscountUah: 0,
+      permanentDiscountKind: null,
+    }),
     activateCard: jest.fn(),
     cardsOf: jest.fn().mockResolvedValue([]),
   };
@@ -89,9 +110,38 @@ describe('Trainer — cash requests', () => {
     expect(entitlements.activate).toHaveBeenCalledWith(db, 'purchase-1');
   });
 
+  it("«Книга грошей»: cash into this trainer's hands, with what was bought", async () => {
+    const line = { title: 'Денний', optionLabel: '1 місяць', amountUah: 1400, discountUah: 0, gift: false };
+    const { db, money } = makeDb([[line]]);
+    await makeService(db).svc.confirmCash('trainer-1', 'purchase-1');
+    expect(money).toEqual([
+      {
+        kind: 'CASH_RECEIVED',
+        amountUah: 1400,
+        memberId: 'm1',
+        adminId: 'trainer-1',
+        purchaseId: 'purchase-1',
+        details: { lines: [line] },
+      },
+    ]);
+  });
+
+  it("«Книга грошей»: a transfer on the gym's account, with its MG- code", async () => {
+    const { db, money } = makeDb([[]], () => [{ ...DECIDED, method: 'TRANSFER' }]);
+    await makeService(db).svc.confirmCash('trainer-1', 'purchase-1');
+    expect(money).toEqual([
+      expect.objectContaining({
+        kind: 'TRANSFER_RECEIVED',
+        adminId: 'trainer-1',
+        details: { lines: [], code: 'MG-PURCHASE' },
+      }),
+    ]);
+  });
+
   it('confirming twice: 409 the second time, still one activation', async () => {
     let first = true;
-    const { db } = makeDb([[{ status: 'PAID' }]], () => {
+    // Reads: the first confirm's lines, then the second one's lost compare-and-set finds it decided
+    const { db } = makeDb([[], [{ status: 'PAID' }]], () => {
       const won = first;
       first = false;
       return won ? [{ id: 'purchase-1' }] : [];
@@ -152,6 +202,27 @@ describe('Trainer — client purchases', () => {
       applyDiscount: false,
       permanentKind: null,
     });
+  });
+
+  it("«Книга грошей»: paid at the reception, the gym's money, added by this trainer", async () => {
+    const { db, money } = makeDb([[{ id: 'm1' }]]);
+    await makeService(db).svc.addCard('trainer-1', 'm1', 'price-card', false);
+    expect(money).toEqual([
+      {
+        kind: 'RECEPTION_CARD',
+        amountUah: 1400,
+        memberId: 'm1',
+        adminId: 'trainer-1',
+        clubCardId: 'card-new',
+        details: {
+          label: 'Денний · 1 місяць',
+          priceUah: 1400,
+          discountUah: 0,
+          permanentDiscountUah: 0,
+          permanentDiscountKind: null,
+        },
+      },
+    ]);
   });
 
   it('409 when the client already has a club card (active or waiting), nothing added', async () => {
@@ -232,7 +303,7 @@ describe('Trainer — client purchases', () => {
     db.transaction = jest.fn((fn: (t: unknown) => unknown) => fn(tx));
     await svc.activateCard('trainer-1', 'm1', 'card-1');
     expect(mockLockMember).toHaveBeenCalledWith(tx, 'm1');
-    expect(entitlements.activateCard).toHaveBeenCalledWith(tx, 'm1', 'card-1');
+    expect(entitlements.activateCard).toHaveBeenCalledWith(tx, 'm1', 'card-1', 'trainer-1');
   });
 
   it('a frozen client: 409, the card is not started', async () => {
