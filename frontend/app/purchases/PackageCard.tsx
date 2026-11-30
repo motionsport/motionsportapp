@@ -48,7 +48,7 @@ export function PackageCard({ p, queued = false }: { p: TrainingPackage; queued?
         <span
           className={`text-xs max-sm:text-base whitespace-nowrap ${p.endsInDays ? "text-warn font-semibold" : "text-subtle"}`}
         >
-          {p.state === "active" ? `діє до ${ddmm(p.validUntil)}` : `почати до ${ddmm(p.activateBy)}`}
+          {p.state === "active" ? `діє до ${ddmm(p.validUntil)}` : `почніть до ${ddmm(p.activateBy)}`}
         </span>
       </div>
       <TrainingDots done={p.total - p.left} total={p.total} />
@@ -62,7 +62,8 @@ export function PackageCard({ p, queued = false }: { p: TrainingPackage; queued?
           // Already running with nothing marked yet (brought over by an invite): nothing left to start
           `Ще ${p.left} попереду`
         ) : queued ? (
-          `Почнеться після попереднього · ${p.total} попереду`
+          // The dots already show how many: no «N попереду»
+          "Почнеться після попереднього"
         ) : (
           `Почнеться з першого тренування · ${p.total} попереду`
         )}
