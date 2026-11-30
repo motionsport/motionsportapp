@@ -81,6 +81,13 @@ function makeDb(results: unknown[][] = [], writeResult: () => unknown = () => un
 
 const TODAY = '2026-10-20';
 
+// cancel(): the booking read, then lockMember() inside the transaction, then the rest; its UPDATE … RETURNING
+// answers the cancelled booking
+function cancelDb(bookingRow: unknown, ...rest: unknown[][]) {
+  return makeDb([[bookingRow], MEMBER_FOR_LOCK, ...rest], () => [{ id: 'cancelled' }]);
+}
+const MEMBER_FOR_LOCK = [{ trainerId: 'trainer-1', displayName: 'Оля' }];
+
 const validSlot = {
   id: 'slot-1',
   status: 'ACTIVE',
@@ -247,7 +254,7 @@ describe('BookingService — cancel', () => {
   });
 
   it('cancels an assigned booking after 21:00 while the training has not started', async () => {
-    const { db } = makeDb([[{ ...booking, ...assignedSlot, localDate: TODAY }]]);
+    const { db } = cancelDb({ ...booking, ...assignedSlot, localDate: TODAY });
     const service = makeService(db, kyivAt(21, 10));
     await expect(service.cancel('member-1', 'slot-p', 'reason')).resolves.toEqual({ ok: true });
   });
@@ -265,16 +272,23 @@ describe('BookingService — cancel', () => {
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
+  it('a booking cancelled meanwhile (a double tap): no seat freed twice, nothing charged', async () => {
+    const { db } = makeDb([[{ ...booking, ...assignedSlot, localDate: TODAY }], MEMBER_FOR_LOCK], () => []);
+    const service = makeService(db, kyivAt(15));
+    (freeSeats as jest.Mock).mockClear();
+    await expect(service.cancel('member-1', 'slot-p', 'reason')).rejects.toThrow(NotFoundException);
+    expect(freeSeats).not.toHaveBeenCalled();
+    expect((service as any).entitlements.payerFor).not.toHaveBeenCalled();
+    expect((service as any).notifications.enqueueAndProcess).not.toHaveBeenCalled();
+  });
+
   it('a group booking can be cancelled until its training starts, not after', async () => {
     const groupSlot = { bookedCount: 3, capacity: 8, slotTime: '20:00', trainingType: 'group' };
     const late = makeDb([[{ ...booking, slotId: 'slot-1', ...groupSlot, localDate: TODAY }]]);
     await expect(makeService(late.db, kyivAt(20, 0)).cancel('member-1', 'slot-1', 'reason')).rejects.toThrow(
       'Training has already started',
     );
-    const inTime = makeDb([
-      [{ ...booking, slotId: 'slot-1', ...groupSlot, localDate: TODAY }],
-      [{ displayName: 'Оля' }],
-    ]);
+    const inTime = cancelDb({ ...booking, slotId: 'slot-1', ...groupSlot, localDate: TODAY }, [{ displayName: 'Оля' }]);
     await expect(makeService(inTime.db, kyivAt(19, 59)).cancel('member-1', 'slot-1', 'reason')).resolves.toEqual({
       ok: true,
     });
@@ -368,7 +382,7 @@ describe('BookingService — trainer push with the reason', () => {
       trainingType: 'group',
       trainerId: 'trainer-1',
     };
-    const { db } = makeDb([[{ ...booking, ...groupSlot, localDate: TODAY }], [{ displayName: 'Оля' }]]);
+    const { db } = cancelDb({ ...booking, ...groupSlot, localDate: TODAY }, [{ displayName: 'Оля' }]);
     const service = makeService(db, kyivAt(17));
     await service.cancel('member-1', 'slot-1', 'Захворіла');
 
@@ -516,10 +530,10 @@ describe('BookingService — guests', () => {
   it('cancelling the booking takes the guest along: two seats free', async () => {
     (cancelGuests as jest.Mock).mockResolvedValueOnce(new Set(['booking-1']));
     const groupSlot = { bookedCount: 3, capacity: 8, slotTime: '20:00', trainingType: 'group' };
-    const { db, sets } = makeDb([
-      [{ id: 'booking-1', memberId: 'member-1', slotId: 'slot-1', status: 'ACTIVE', ...groupSlot, localDate: TODAY }],
+    const { db, sets } = cancelDb(
+      { id: 'booking-1', memberId: 'member-1', slotId: 'slot-1', status: 'ACTIVE', ...groupSlot, localDate: TODAY },
       [{ displayName: 'Оля' }],
-    ]);
+    );
     await makeService(db, at15).cancel('member-1', 'slot-1', 'reason');
     expect(freeSeats).toHaveBeenCalledWith(db, 'slot-1', 2);
     expect(sets.some((x) => 'bookedCount' in x)).toBe(false);
@@ -556,16 +570,17 @@ describe('BookingService — guests', () => {
 describe("BookingService — «З'явилось місце»", () => {
   const at15 = kyivAt(15);
   const groupSlot = { bookedCount: 8, capacity: 8, slotTime: '19:00', trainingType: 'group', trainerId: 'trainer-1' };
-  const cancelReads = () => [
-    [{ id: 'booking-1', memberId: 'member-1', slotId: 'slot-1', status: 'ACTIVE', ...groupSlot, localDate: TODAY }],
-    [{ displayName: 'Оля' }],
-  ];
+  const cancelReads = () =>
+    cancelDb(
+      { id: 'booking-1', memberId: 'member-1', slotId: 'slot-1', status: 'ACTIVE', ...groupSlot, localDate: TODAY },
+      [{ displayName: 'Оля' }],
+    );
   const vacancyCalls = (service: BookingService) =>
     ((service as any).notifications.enqueueAndProcess as jest.Mock).mock.calls.filter((c) => c[0] === 'VACANCY');
 
   it('a cancel that frees a seat in a full training tells those waiting, not the one who left', async () => {
     (freeSeats as jest.Mock).mockResolvedValueOnce(true);
-    const service = makeService(makeDb(cancelReads()).db, at15);
+    const service = makeService(cancelReads().db, at15);
     await service.cancel('member-1', 'slot-1', 'reason');
     expect(vacancyCalls(service)).toEqual([
       [
@@ -577,7 +592,7 @@ describe("BookingService — «З'явилось місце»", () => {
   });
 
   it('nothing when the training was not full', async () => {
-    const service = makeService(makeDb(cancelReads()).db, at15);
+    const service = makeService(cancelReads().db, at15);
     await service.cancel('member-1', 'slot-1', 'reason');
     expect(vacancyCalls(service)).toEqual([]);
   });
@@ -619,10 +634,8 @@ describe('BookingService — late cancellation', () => {
   const pass = { total: 8, amountUah: 4800, purchaseId: 'purchase-8' };
 
   function cancelAt(now: DateTime, payer: unknown, spent: unknown[], type = 'personal') {
-    const { db, sets } = makeDb([
-      [{ ...booking, ...slot, trainingType: type, localDate: TODAY }],
-      spent,
-      [{ displayName: 'Оля' }],
+    const { db, sets } = cancelDb({ ...booking, ...slot, trainingType: type, localDate: TODAY }, spent, [
+      { displayName: 'Оля' },
     ]);
     const service = makeService(db, now, 1, payer);
     return { db, sets, service, run: () => service.cancel('member-1', 'slot-p', 'захворіла') };
@@ -669,24 +682,21 @@ describe('BookingService — late cancellation', () => {
 
   it('a single personal training under 2 hours before burns the «Разове відвідування» next in the queue', async () => {
     // Reads: the booking, the spend, no card running today, the next card in the queue, the member's name
-    const { db, sets } = makeDb([
-      [{ ...booking, ...slot, localDate: TODAY }],
+    const { db, sets } = cancelDb(
+      { ...booking, ...slot, localDate: TODAY },
       [single],
       [],
       [{ id: 'card-1', durationMonths: 0 }],
       [{ displayName: 'Оля' }],
-    ]);
+    );
     await makeService(db, kyivAt(17, 30), 1, single).cancel('member-1', 'slot-p', 'захворіла');
     expect(sets).toContainEqual({ forfeitedOn: TODAY });
   });
 
   it('a month card next in the queue (or one running today): nothing burns', async () => {
     for (const reads of [[[], [{ id: 'card-1', durationMonths: 1 }]], [[{ id: 'running' }]]]) {
-      const { db, sets } = makeDb([
-        [{ ...booking, ...slot, localDate: TODAY }],
-        [single],
-        ...reads,
-        [{ displayName: 'Оля' }],
+      const { db, sets } = cancelDb({ ...booking, ...slot, localDate: TODAY }, [single], ...reads, [
+        { displayName: 'Оля' },
       ]);
       await makeService(db, kyivAt(17, 30), 1, single).cancel('member-1', 'slot-p', 'захворіла');
       expect(sets).not.toContainEqual({ forfeitedOn: TODAY });

@@ -135,11 +135,16 @@ export class BookingService {
     if (booking.marked) throw new ConflictException(apiError('ALREADY_MARKED'));
 
     const { wasFull, refundUah, groupLeft } = await this.database.db.transaction(async (tx) => {
+      // One member's actions run one at a time (booking, purchases, a freeze approval cancelling bookings)
+      await lockMember(tx, memberId);
       const now = this.clock.now().toJSDate();
-      await tx
+      const [cancelled] = await tx
         .update(bookings)
         .set({ status: 'CANCELLED', cancelledAt: now, cancellationReason: reason })
-        .where(and(eq(bookings.id, booking.id), eq(bookings.status, 'ACTIVE')));
+        .where(and(eq(bookings.id, booking.id), eq(bookings.status, 'ACTIVE')))
+        .returning({ id: bookings.id });
+      // Cancelled meanwhile (a double tap, a freeze): its seat was freed then, so nothing more here
+      if (!cancelled) throw new NotFoundException(apiError('NO_ACTIVE_BOOKING'));
       const refundUah = await this.chargeLateCancel(
         tx,
         booking.id,
