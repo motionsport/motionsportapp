@@ -4,7 +4,7 @@ Gym booking and membership PWA. Members book group trainings and buy club cards 
 
 **Stack:** NestJS 11 · Next.js 16 App Router · PostgreSQL (Neon) + Drizzle ORM · Tailwind CSS v4 · Vercel
 
-Detailed rules for working on the code are in [CLAUDE.md](CLAUDE.md); the manual test checklist is in [TESTING.md](TESTING.md); the original v1 product spec is [PROJECT_SPEC.md](PROJECT_SPEC.md).
+Detailed rules for working on the code are in [CLAUDE.md](CLAUDE.md); the manual test checklist is in [TESTING.md](TESTING.md).
 
 ---
 
