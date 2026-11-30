@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Rubik, Inter } from "next/font/google";
 import { SwRegister } from "@/components/pwa/SwRegister";
 import { OfflineBanner } from "@/components/pwa/OfflineBanner";
@@ -25,6 +25,14 @@ export const metadata: Metadata = {
     // original loaded so slowly that a quick «Додати» saved the black «M» instead
     apple: "/apple-touch-icon.png",
   },
+};
+
+// maximumScale 1: iPhone Safari doesn't zoom into a field when it is tapped (its text is often under 16px). The
+// user's choice, 2026-11-30, over 16px fields; Safari still lets people pinch to zoom, Android doesn't
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
