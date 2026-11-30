@@ -46,11 +46,15 @@ export const members = pgTable(
     permanentDiscountSetAt: timestamp('permanent_discount_set_at', { withTimezone: true }),
     // «Вимкнути» by the owner (disabled_at above): who did it; cleared on «Увімкнути»
     disabledByOwnerId: uuid('disabled_by_owner_id').references((): AnyPgColumn => owners.id),
+    // Wrong PINs in a row, and the lock they set (auth/pin-lock.ts): 5 wrong = 15 minutes; a right PIN or recovery clears
+    failedPinAttempts: integer('failed_pin_attempts').notNull().default(0),
+    pinLockedUntil: timestamp('pin_locked_until', { withTimezone: true }),
   },
   (table) => [
     oneOf('members_permanent_discount_check', 'permanent_discount', ['ZSU', 'STUDENT', 'PENSIONER', 'FAMILY']),
     // «Клієнти»: own + unassigned (visibleTo)
     index('members_trainer_id_idx').on(table.trainerId),
+    check('members_failed_pin_attempts_check', sql`failed_pin_attempts >= 0`),
   ],
 );
 

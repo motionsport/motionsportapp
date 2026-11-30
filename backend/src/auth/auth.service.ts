@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
-import { eq, and, isNull, gt, ne } from 'drizzle-orm';
+import { eq, and, isNull, gt, ne, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { ClockService } from '../clock/clock.service';
 import { members, admins, owners, sessions, trainerInvites, memberInvites } from '../database/schema';
@@ -20,6 +20,7 @@ import { loginTarget } from './login-target';
 import { byRole, type Role, type SessionUser } from './roles';
 import { newToken, hashToken } from './token';
 import { deleteDeadSessions } from './dead-sessions';
+import { PIN_ATTEMPTS, pinLocked, pinLockUntil } from './pin-lock';
 import type { RegisterMemberDto } from './dto/register-member.dto';
 import type { LoginMemberDto } from './dto/login-member.dto';
 import type { RecoverMemberDto } from './dto/recover-member.dto';
@@ -119,12 +120,38 @@ export class AuthService {
       .where(eq(members.memberCode, dto.memberCode))
       .limit(1);
 
-    const valid = await secretMatches(dto.pin, member?.pinHash);
-    // A client the owner disabled gets the same answer as a wrong PIN: nothing tells whether the account exists
-    if (!member || member.disabledAt || !valid) throw new UnauthorizedException('Invalid credentials');
+    const now = this.clock.now().toJSDate();
+    // Locked (pin-lock.ts): the PIN isn't checked, but bcrypt still runs, so the answer takes as long as a wrong PIN
+    const locked = !!member && pinLocked(member.pinLockedUntil, now);
+    const valid = await secretMatches(dto.pin, locked ? undefined : member?.pinHash);
+    // A client the owner disabled, or a locked code, gets the same answer as a wrong PIN: nothing tells whether the
+    // account exists
+    if (!member || member.disabledAt || !valid) {
+      if (member && !locked) await this.countWrongPin(member.id, now);
+      throw new UnauthorizedException('Invalid credentials');
+    }
+    if (member.failedPinAttempts > 0 || member.pinLockedUntil) {
+      await this.database.db
+        .update(members)
+        .set({ failedPinAttempts: 0, pinLockedUntil: null })
+        .where(eq(members.id, member.id));
+    }
 
     const sessionToken = await this.createSession('member', member.id);
     return { memberCode: member.memberCode, displayName: member.displayName, sessionToken };
+  }
+
+  // One wrong PIN, counted in one statement, so attempts sent at once can't slip past the limit; the one that reaches
+  // it sets the lock and starts the count again
+  private async countWrongPin(memberId: string, now: Date) {
+    const reached = sql`${members.failedPinAttempts} + 1 >= ${PIN_ATTEMPTS}`;
+    await this.database.db
+      .update(members)
+      .set({
+        failedPinAttempts: sql`case when ${reached} then 0 else ${members.failedPinAttempts} + 1 end`,
+        pinLockedUntil: sql`case when ${reached} then ${pinLockUntil(now).toISOString()}::timestamptz else ${members.pinLockedUntil} end`,
+      })
+      .where(eq(members.id, memberId));
   }
 
   async recoverMember(dto: RecoverMemberDto) {
@@ -143,7 +170,8 @@ export class AuthService {
 
     await this.database.db
       .update(members)
-      .set({ pinHash: newPinHash, recoveryHash: newRecoveryHash })
+      // A new PIN lifts the lock of the old one (pin-lock.ts)
+      .set({ pinHash: newPinHash, recoveryHash: newRecoveryHash, failedPinAttempts: 0, pinLockedUntil: null })
       .where(eq(members.id, member.id));
 
     await this.database.db

@@ -60,7 +60,8 @@ const VARIANTS: Record<"member" | "admin", VariantConfig> = {
       normalize: (v) => v.replace(/\D/g, "").slice(0, 6),
     },
     submit: (login, secret) => api.login(login.trim().toUpperCase(), secret).then(() => "member" as const),
-    invalidCredentials: "Невірний код або PIN.",
+    // The same answer for a locked code (backend auth/pin-lock.ts), so the rule is said here
+    invalidCredentials: "Невірний код або PIN. Після 5 невдалих спроб поспіль вхід блокується на 15 хвилин.",
   },
   // Trainers and the owner: a username, or the owner's email
   admin: {
